@@ -12,7 +12,7 @@
 - [未签名 IPA](https://github.com/zrui0415/StudyLens/releases/download/text-v2.0.0/StudyLensText-2.0.0-unsigned.ipa)
 - [源码压缩包](https://github.com/zrui0415/StudyLens/releases/download/text-v2.0.0/StudyLensText-2.0.0-source.zip)
 
-仓库为私有仓库，下载前需要登录拥有访问权限的 GitHub 账号。IPA 为 iOS 设备版的未签名包，不可直接安装；源码压缩包也不是安装包。
+本仓库现已公开，任何人都可以查看源码、教程并下载发布包，无需登录 GitHub。IPA 为 iOS 设备版的未签名包，不可直接安装；源码压缩包也不是安装包。
 
 ## 一、准备与签名安装
 
@@ -104,7 +104,7 @@
 LENS_ID=org.example.StudyLensText bash build.sh
 ```
 
-也可在私有 GitHub 仓库 Actions 中选择文本版分支 `text-review-v1`、运行 Build StudyLens 工作流，填写你的 Bundle ID。GitHub 托管 macOS 运行器可能消耗账号额度。工作流会运行本地解析、隐私过滤、题型和精简反馈测试，编译主程序与实时活动扩展，并生成未签名 IPA。
+具备仓库工作流运行权限的用户也可在 GitHub Actions 中选择文本版分支 `text-review-v1`、运行 Build StudyLens Text 工作流，填写你的 Bundle ID。GitHub 托管 macOS 运行器可能消耗账号额度。工作流会运行本地解析、隐私过滤、题型和精简反馈测试，编译主程序与实时活动扩展，并生成未签名 IPA。
 
 输出文件：`build/StudyLensText-unsigned.ipa`。
 
