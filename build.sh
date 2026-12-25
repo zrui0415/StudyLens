@@ -13,7 +13,7 @@ build/check
 xcodegen generate
 xcodebuild -project StudyLens.xcodeproj -scheme StudyLens -configuration Release \
   -destination "generic/platform=iOS" -derivedDataPath "$PWD/build/Derived" \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO LENS_ID="$id" build
+  TARGETED_DEVICE_FAMILY=1 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO LENS_ID="$id" build
 app="$PWD/build/Derived/Build/Products/Release-iphoneos/StudyLens.app"
 test -f "$app/StudyLens"
 test -f "$app/PlugIns/LensIsland.appex/LensIsland"
