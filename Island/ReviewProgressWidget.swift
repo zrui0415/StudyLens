@@ -12,16 +12,26 @@ struct ReviewProgressWidget: Widget {
             HStack(spacing: 12) {
                 Image(systemName: "book.closed").foregroundStyle(.mint)
                 VStack(alignment: .leading) {
-                    Text("拾题 · 复习").font(.caption).foregroundStyle(.secondary)
+                    Text("拾题 · 自学复习").font(.caption).foregroundStyle(.secondary)
                     Text(context.state.label).font(.headline)
+                    // Lock Screen displays status only; answer is in the expanded island.
                 }
                 Spacer()
                 Image(systemName: context.state.icon)
             }.padding().activityBackgroundTint(.black).foregroundStyle(.white)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label("拾题", systemImage: "book.closed").foregroundStyle(.mint) }
-                DynamicIslandExpandedRegion(.bottom) { Text(context.state.label).font(.headline) }
+                DynamicIslandExpandedRegion(.leading) {
+                    Label("自学复习", systemImage: "book.closed").foregroundStyle(.mint)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    if let answer = context.state.answer, !context.isStale {
+                        Text(answer).font(.subheadline.bold()).lineLimit(4)
+                            .minimumScaleFactor(0.75).privacySensitive()
+                    } else {
+                        Text(context.isStale ? "反馈已过期" : context.state.label).font(.headline)
+                    }
+                }
             } compactLeading: {
                 Image(systemName: "book.closed").foregroundStyle(.mint)
             } compactTrailing: {

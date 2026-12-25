@@ -39,6 +39,10 @@ enum TextReview {
         }
         let choices: [Choice]
     }
+    static func visibleFeedback(_ value: String) -> String {
+        let compact = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return compact.count > 140 ? String(compact.prefix(139)) + "…" : compact
+    }
     static func decode(_ data: Data, status: Int) throws -> String {
         guard status == 200 else { throw AnswerError.status(status) }
         guard data.count <= 262144,

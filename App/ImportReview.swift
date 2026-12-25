@@ -57,6 +57,8 @@ struct ReviewHome: View {
     @State private var showSettings = false
     @AppStorage("reviewProgressEnabled") private var showProgress = false
     @State private var progress: Activity<ReviewProgressAttributes>?
+    @AppStorage("backgroundReviewEnabled") private var backgroundReviewEnabled = false
+    @State private var askBackgroundPermission = false
     @State private var busy = false
     @State private var job: Task<Void, Never>?
     @State private var generation = UUID()
@@ -108,10 +110,23 @@ struct ReviewHome: View {
                     Button("AI 设置") { showSettings = true }.disabled(busy)
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
+                Section {
+                    Toggle("允许快捷指令主动提交自学文本", isOn: Binding(get: { backgroundReviewEnabled }, set: { value in
+                        if value { askBackgroundPermission = true } else { backgroundReviewEnabled = false }
+                    })).disabled(!settings.enabled || busy)
+                } header: { Text("快捷指令自学模式") }
+                footer: { Text("默认关闭。开启后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
             }
             .navigationTitle("拾题 · 文本版")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
-            .sheet(isPresented: $showSettings) { AIOptions(settings: settings) { value in settings = value } }
+            .sheet(isPresented: $showSettings) { AIOptions(settings: settings) { value in
+                if settings != value { backgroundReviewEnabled = false }
+                settings = value
+            } }
+            .confirmationDialog("允许快捷指令提交自学文本？", isPresented: $askBackgroundPermission, titleVisibility: .visible) {
+                Button("允许主动提交") { backgroundReviewEnabled = true }
+                Button("取消", role: .cancel) { backgroundReviewEnabled = false }
+            } message: { Text("每次主动运行指定快捷指令时，会将本地筛选的文字发送给所选 AI 服务，可能产生费用。请确保内容与场景允许外部辅助。只有你本人可以开启或关闭。") }
             .onAppear { makePreview() }
             .onChange(of: inbox.text) { _, _ in makePreview() }
             .onChange(of: inbox.importID) { _, _ in makePreview() }

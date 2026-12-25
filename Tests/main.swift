@@ -249,3 +249,7 @@ let conciseQuestion = try TextReview.preview("简答题\n简述水的三种状�
 precondition(conciseQuestion == "简述水的三种状态。")
 precondition(textReviewMessages[0]["content"]!.contains("一到两句"))
 print("Concise short-answer review and one-question filtering tests passed")
+
+precondition(TextReview.visibleFeedback("  简明复习答案  ") == "简明复习答案")
+precondition(TextReview.visibleFeedback(String(repeating: "字", count: 300)).count == 140)
+print("Live Activity feedback length tests passed")
