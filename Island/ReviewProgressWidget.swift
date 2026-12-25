@@ -15,6 +15,7 @@ struct ReviewProgressWidget: Widget {
             return answer.count > limit ? "•••" : answer
         }
         switch state.stage {
+        case .idle: return "–"
         case .processing: return "…"
         case .finished: return "✓"
         case .failed: return "?"

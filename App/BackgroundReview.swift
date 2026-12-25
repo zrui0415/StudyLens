@@ -12,15 +12,43 @@ private enum BackgroundReviewError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .disabled: return "请先在拾题设置中允许快捷指令自学提交，并配置 AI 接口。"
-        case .unavailable: return "实时活动不能启动，请检查系统权限和签名扩展。未发送任何文字。"
+        case .unavailable: return "请先在拾题内开启常驻灵动岛。未发送任何文字。"
         case .busy: return "正在处理上一份自学内容，请稍后再试。"
+        }
+    }
+}
+
+@MainActor
+enum PersistentStudyActivity {
+    static var current: Activity<ReviewProgressAttributes>? {
+        Activity<ReviewProgressAttributes>.activities.first {
+            $0.attributes.persistent == true && ($0.activityState == .active || $0.activityState == .stale)
+        }
+    }
+
+    static func start() throws {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw BackgroundReviewError.unavailable }
+        if current != nil { return }
+        _ = try Activity.request(attributes: ReviewProgressAttributes(persistent: true),
+                                 content: ActivityContent(state: .init(stage: .idle), staleDate: nil),
+                                 pushType: nil)
+    }
+
+    static func clear() async {
+        guard !ReviewGate.active, let activity = current else { return }
+        await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+    }
+
+    static func stop() async {
+        for activity in Activity<ReviewProgressAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
 }
 
 struct SubmitStudyText: LiveActivityIntent {
     static var title: LocalizedStringResource = "提交自学文本并显示反馈"
-    static var description = IntentDescription("将你主动提供且允许用于 AI 自学的文本在本机筛选，再提交已配置的 AI 服务；显示明确标注的复习反馈。无需录屏。")
+    static var description = IntentDescription("将你主动提供且允许用于 AI 自学的文本在本机筛选，再提交已配置的 AI 服务；更新已经开启的自学实时活动。")
     static var openAppWhenRun = false
 
     @Parameter(title: "自学文字") var text: String
@@ -35,7 +63,8 @@ struct SubmitStudyText: LiveActivityIntent {
         guard UserDefaults.standard.bool(forKey: "backgroundReviewEnabled"), settings.enabled else {
             throw BackgroundReviewError.disabled
         }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw BackgroundReviewError.unavailable }
+        // Never open a new Live Activity from the background submission.
+        guard let activity = PersistentStudyActivity.current else { throw BackgroundReviewError.unavailable }
         guard text.count <= 12000, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw text.count > 12000 ? ImportError.large : ImportError.empty
         }
@@ -45,36 +74,27 @@ struct SubmitStudyText: LiveActivityIntent {
         let kind = TextReview.kind(raw: text, question: question)
         let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind)
 
-        for previous in Activity<ReviewProgressAttributes>.activities {
-            await previous.end(nil, dismissalPolicy: .immediate)
-        }
-
-        let activity: Activity<ReviewProgressAttributes>
-        do {
-            activity = try Activity.request(attributes: ReviewProgressAttributes(),
-                content: ActivityContent(state: .init(stage: .processing), staleDate: Date().addingTimeInterval(50)),
-                pushType: nil)
-        } catch { throw BackgroundReviewError.unavailable }
+        await activity.update(ActivityContent(state: .init(stage: .processing), staleDate: nil))
         do {
             try Task.checkCancellation()
             let answer = try await TextReview.explain(request)
             try Task.checkCancellation()
-            // Do not leak raw input, keys or long responses into the system activity.
+            guard PersistentStudyActivity.current?.id == activity.id else { return .result() }
             let short = TextReview.visibleFeedback(answer, kind: kind)
             if let seconds = kind.displaySeconds {
                 await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true),
-                    staleDate: Date().addingTimeInterval(Double(seconds))))
+                                                   staleDate: Date().addingTimeInterval(Double(seconds))))
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
-                await activity.end(nil, dismissalPolicy: .immediate)
+                if PersistentStudyActivity.current?.id == activity.id {
+                    await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+                }
             } else {
                 await activity.update(ActivityContent(state: .init(stage: .finished, answer: short), staleDate: nil))
-                // No app-imposed timeout for longer study feedback. The user or
-                // the next review may close it, and iOS still manages its lifetime.
             }
         } catch {
-            await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: Date().addingTimeInterval(8)))
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            await activity.end(nil, dismissalPolicy: .immediate)
+            if PersistentStudyActivity.current?.id == activity.id {
+                await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: nil))
+            }
             throw error
         }
         return .result()
@@ -83,13 +103,23 @@ struct SubmitStudyText: LiveActivityIntent {
 
 struct EndStudyFeedback: LiveActivityIntent {
     static var title: LocalizedStringResource = "关闭自学反馈"
-    static var description = IntentDescription("结束拾题的全部自学实时活动。")
+    static var description = IntentDescription("清除拾题的自学反馈，保留已开启的常驻实时活动。")
     static var openAppWhenRun = false
     @MainActor
     func perform() async throws -> some IntentResult {
-        for activity in Activity<ReviewProgressAttributes>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
-        }
+        guard !ReviewGate.active else { throw BackgroundReviewError.busy }
+        await PersistentStudyActivity.clear()
+        return .result()
+    }
+}
+
+struct EndStudySession: LiveActivityIntent {
+    static var title: LocalizedStringResource = "结束常驻灵动岛"
+    static var description = IntentDescription("结束拾题常驻活动；可重新在 App 内开启。")
+    static var openAppWhenRun = false
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await PersistentStudyActivity.stop()
         return .result()
     }
 }

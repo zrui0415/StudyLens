@@ -107,13 +107,12 @@ struct ReviewHome: View {
                 if !issue.isEmpty { Section("提示") { Text(issue).foregroundStyle(.secondary) } }
                 Section("设置") {
                     Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
-                    Button("关闭自学反馈") {
-                        Task {
-                            for activity in Activity<ReviewProgressAttributes>.activities {
-                                await activity.end(nil, dismissalPolicy: .immediate)
-                            }
-                        }
+                    Button("开启常驻灵动岛") {
+                        do { try PersistentStudyActivity.start(); issue = "常驻灵动岛已开启。之后快捷指令只更新现有活动。" }
+                        catch { issue = error.localizedDescription }
                     }
+                    Button("关闭自学反馈") { Task { await PersistentStudyActivity.clear() } }
+                    Button("结束常驻灵动岛") { Task { await PersistentStudyActivity.stop() } }
                     Button("AI 设置") { showSettings = true }.disabled(busy)
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
@@ -122,7 +121,7 @@ struct ReviewHome: View {
                         if value { askBackgroundPermission = true } else { backgroundReviewEnabled = false }
                     })).disabled(!settings.enabled || busy)
                 } header: { Text("快捷指令自学模式") }
-                footer: { Text("默认关闭。开启后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
+                footer: { Text("默认关闭。先在本页开启常驻灵动岛。授权后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
             }
             .navigationTitle("拾题 · 文本版")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
