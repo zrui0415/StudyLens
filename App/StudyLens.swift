@@ -26,6 +26,7 @@ struct Dashboard: View {
     @ObservedObject var session: Session
     @State private var sample = false
     @State private var guide = false
+    @State private var editingAI = false
     @Environment(\.scenePhase) private var scene
 
     var body: some View {
@@ -34,16 +35,19 @@ struct Dashboard: View {
                 HStack {
                     Label("拾题", systemImage: "text.viewfinder").font(.largeTitle.bold())
                     Spacer()
-                    Label("本机识别", systemImage: "iphone").font(.caption.bold()).foregroundStyle(lagoon)
+                    Label(session.ai.enabled ? "AI 答题" : "本机识别", systemImage: session.ai.enabled ? "sparkles" : "iphone")
+                        .font(.caption.bold()).foregroundStyle(lagoon)
                 }
                 VStack(alignment: .leading, spacing: 18) {
                     HStack {
                         Circle().fill(session.isRunning ? Color.mint : Color.gray).frame(width: 9, height: 9)
                         Text(session.isRunning ? "屏幕共享中" : "屏幕共享").font(.subheadline.weight(.medium))
                         Spacer()
-                        Text(session.symbol).font(.title.bold().monospacedDigit()).foregroundStyle(.mint)
+                        if !session.message.isEmpty {
+                            Text(session.symbol).font(.title.bold().monospacedDigit()).foregroundStyle(.mint)
+                        }
                     }
-                    Text(session.message).font(.title2.bold())
+                    Text(session.message.isEmpty ? session.symbol : session.message).font(.title2.bold())
                     if session.testing {
                         action("结束测试", icon: "stop.circle") { Task { await session.endTest() } }
                     } else if session.phase == .idle {
@@ -59,8 +63,28 @@ struct Dashboard: View {
                 .padding(22).foregroundStyle(.white)
                 .background(LinearGradient(colors: [ink, lagoon], startPoint: .topLeading, endPoint: .bottomTrailing),
                             in: RoundedRectangle(cornerRadius: 26))
-                Text("开启共享后系统会持续共享全屏，包括可能出现的通知。只在触发时识别一帧，不写入相册，不上传。约 10 分钟后自动请求停止。")
+                Text("共享期间系统持续采集全屏，约 10 分钟后请求停止。触发时在本机识别一帧，图片不保存、不上传。" + (session.ai.enabled ? "筛选后的文字会发送给 \(session.ai.displayName)，请留意同屏通知。" : "当前不发送文字。"))
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Panel {
+                    Button { editingAI = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sparkles").foregroundStyle(lagoon)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("AI 设置").font(.headline)
+                                Text(session.ai.enabled ? "\(session.ai.displayName) · \(session.ai.model)" : "自动答题已关闭")
+                                    .font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(session.phase != .idle)
+                    if session.phase != .idle {
+                        Text("结束共享后可修改接口和密钥。").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if !session.lastIssue.isEmpty {
+                        Text(session.lastIssue).font(.subheadline).foregroundStyle(.red)
+                    }
+                }
                 Panel {
                     HStack {
                         Label("灵动岛", systemImage: "livephoto").font(.headline)
@@ -103,9 +127,16 @@ struct Dashboard: View {
                 Panel {
                     Label("本次识别", systemImage: "text.alignleft").font(.headline)
                     if session.recognized.isEmpty {
-                        Text("此版本仅内置一题答案。其他内容可在这里核对原文，结束共享时自动清空。")
+                        Text("触发后可在这里核对原文。下次识别或结束共享时清空。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else {
+                        if !session.submitted.isEmpty {
+                            DisclosureGroup("发给 AI 的文字") {
+                                Text(session.submitted).font(.subheadline).privacySensitive()
+                                    .blur(radius: scene == .active ? 0 : 18)
+                            }.tint(lagoon)
+                            Divider()
+                        }
                         Text(session.recognized).font(.body).textSelection(.disabled)
                             .privacySensitive().blur(radius: scene == .active ? 0 : 18)
                     }
@@ -115,6 +146,9 @@ struct Dashboard: View {
         .background(Color(red: 0.94, green: 0.96, blue: 0.95))
         .foregroundStyle(ink).preferredColorScheme(.light)
         .fullScreenCover(isPresented: $sample) { SamplePage(session: session) }
+        .sheet(isPresented: $editingAI) {
+            AIOptions(settings: session.ai) { session.applySettings($0) }
+        }
         .task { await session.prepare() }
         .onChange(of: scene) { _, phase in
             if phase == .active { session.foreground() }
@@ -149,10 +183,12 @@ private struct SamplePage: View {
                 }
                 if session.isRunning {
                     Button { session.read() } label: {
-                        Text(session.phase == .reading ? "识别中…" : "识别一次")
+                        Text(session.phase == .answering ? "答题中…" : session.phase == .reading ? "识别中…" : "识别一次")
                             .font(.headline).frame(maxWidth: .infinity).padding(12)
-                    }.buttonStyle(.borderedProminent).disabled(session.phase == .reading)
-                    Text(session.message).font(.footnote)
+                    }.buttonStyle(.borderedProminent).disabled(session.phase != .ready)
+                    Text(session.message.isEmpty ? session.symbol : session.message).font(.headline)
+                    Text(session.ai.enabled ? "由 \(session.ai.displayName) 回答" : "本地样题 · 预设答案")
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button("结束共享", role: .destructive) { Task { await session.stop() } }
                 } else {
                     Text("请先返回首页开启屏幕共享。").foregroundStyle(.secondary)

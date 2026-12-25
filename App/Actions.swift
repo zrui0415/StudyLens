@@ -3,7 +3,7 @@ import AppIntents
 
 struct ReadOnce: LiveActivityIntent {
     static var title: LocalizedStringResource = "识别一次练习文字"
-    static var description = IntentDescription("先在拾题中开启屏幕共享。只在本机识别一次，不输出题目到快捷指令。")
+    static var description = IntentDescription("先在拾题中开启屏幕共享。若已启用自动答题，将向所选 AI 服务发送筛选后的文字。")
     static var openAppWhenRun: Bool = false
 
     @MainActor

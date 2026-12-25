@@ -8,10 +8,15 @@ import UIKit
 @MainActor
 final class Session: NSObject, ObservableObject {
     static let shared = Session()
-    enum Phase { case idle, choosing, connecting, ready, reading, stopping }
+    enum Phase { case idle, choosing, connecting, ready, reading, answering, stopping }
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var message = "等待开启共享"
     @Published private(set) var recognized = ""
+    @Published private(set) var ai = AISettings.load()
+    @Published private(set) var lastIssue = ""
+    @Published private(set) var submitted = ""
+    private var pendingAI: Task<Void, Never>?
+    func applySettings(_ value: AISettings) { ai = value }
     @Published private(set) var islandNote = ""
     @Published private(set) var islandStatus = "未启动"
     @Published private(set) var testing = false
@@ -27,7 +32,7 @@ final class Session: NSObject, ObservableObject {
     private var waitingForActive = false
     private var didCleanOldActivities = false
     @Published private(set) var symbol = "–"
-    var isRunning: Bool { phase == .ready || phase == .reading }
+    var isRunning: Bool { phase == .ready || phase == .reading || phase == .answering }
 
     private var current: SCStream?
     private var output: FrameReader?
@@ -104,6 +109,8 @@ final class Session: NSObject, ObservableObject {
         let id = UUID()
         token = id
         recognized = ""
+        lastIssue = ""
+        submitted = ""
         phase = .reading
         publish("…", "正在识别")
         output.arm(id)
@@ -125,11 +132,43 @@ final class Session: NSObject, ObservableObject {
         guard let text = result else { flash("!", "文字识别失败"); return }
         guard !text.isEmpty else { flash("0", "未读到可用文字"); return }
         recognized = text
-        if Practice.matches(text) {
+        if ai.enabled {
+            solve(text, id: id)
+        } else if Practice.matches(text) {
             flash("B", "内置样题匹配成功")
         } else {
             flash("✓", "已读到 \(text.count) 个字符，可在拾题内核对")
         }
+    }
+
+    private func solve(_ raw: String, id: UUID) {
+        do {
+            let question = try ExerciseText.extract(raw)
+            let request = try ai.makeRequest(question)
+            submitted = question
+            token = id
+            phase = .answering
+            publish("…", "正在答题")
+            pendingAI = Task { [weak self] in
+                do {
+                    let answer = try await AnswerService.answer(request)
+                    guard let self, !Task.isCancelled, self.phase == .answering, self.token == id else { return }
+                    self.phase = .ready
+                    self.token = nil
+                    self.flash(answer, "")
+                } catch {
+                    guard let self, !Task.isCancelled, self.phase == .answering, self.token == id else { return }
+                    self.token = nil
+                    self.phase = .ready
+                    self.report(error)
+                }
+            }
+        } catch { report(error) }
+    }
+
+    private func report(_ error: Error) {
+        lastIssue = error.localizedDescription
+        flash("?", "请在拾题中检查")
     }
 
     func prepare() async {
@@ -250,8 +289,9 @@ final class Session: NSObject, ObservableObject {
 
     private func flash(_ value: String, _ detail: String) {
         publish(value, detail)
+        let nanos = UInt64(min(30, max(3, ai.seconds))) * 1_000_000_000
         resetTask = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 6_000_000_000) } catch { return }
+            do { try await Task.sleep(nanoseconds: nanos) } catch { return }
             guard let self, self.phase == .ready else { return }
             self.publish("–", "共享中，等待识别")
         }
@@ -276,6 +316,10 @@ final class Session: NSObject, ObservableObject {
 
     private func disarm() {
         token = nil
+        pendingAI?.cancel()
+        pendingAI = nil
+        lastIssue = ""
+        submitted = ""
         output?.arm(nil)
         resetTask?.cancel()
         timeout?.cancel()
