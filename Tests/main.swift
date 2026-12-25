@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 let example = "单选练习  SL4702\n太阳系中最大的行星是哪个？\nA. 地球\nB. 木星\nC. 火星\nD. 金星"
 precondition(Practice.matches(example))

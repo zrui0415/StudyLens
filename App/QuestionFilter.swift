@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 struct TextFilter: Codable, Equatable {
     var top = 6

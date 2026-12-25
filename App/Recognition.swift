@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import CoreMedia
 import ScreenCaptureKit
 import Vision
