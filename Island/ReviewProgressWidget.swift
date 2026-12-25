@@ -18,7 +18,7 @@ struct ReviewProgressWidget: Widget {
                 }
                 Spacer()
                 Image(systemName: context.state.icon)
-            }.padding().activityBackgroundTint(.black).foregroundStyle(.white)
+            }.padding().activityBackgroundTint(.clear).foregroundStyle(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -35,7 +35,11 @@ struct ReviewProgressWidget: Widget {
             } compactLeading: {
                 Image(systemName: "book.closed").foregroundStyle(.mint)
             } compactTrailing: {
-                Image(systemName: context.state.icon).foregroundStyle(.mint)
+                if context.state.compactFeedback, !context.isStale, let answer = context.state.answer {
+                    Text(answer).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6).privacySensitive()
+                } else {
+                    Image(systemName: context.state.icon).foregroundStyle(.mint)
+                }
             } minimal: {
                 Image(systemName: "book.closed").foregroundStyle(.mint)
             }

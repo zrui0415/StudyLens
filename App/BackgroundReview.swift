@@ -42,7 +42,8 @@ struct SubmitStudyText: LiveActivityIntent {
         let masks = UserDefaults.standard.string(forKey: "reviewBlockedTerms") ?? ""
         let question = try TextReview.preview(text, blocked: masks)
         let key = try Credentials.read(settings.keyID()) ?? ""
-        let request = try TextReview.request(settings: settings, key: key, question: question)
+        let kind = TextReview.kind(raw: text, question: question)
+        let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind)
 
         for previous in Activity<ReviewProgressAttributes>.activities {
             await previous.end(nil, dismissalPolicy: .immediate)
@@ -60,15 +61,34 @@ struct SubmitStudyText: LiveActivityIntent {
             try Task.checkCancellation()
             // Do not leak raw input, keys or long responses into the system activity.
             let short = TextReview.visibleFeedback(answer)
-            await activity.update(ActivityContent(state: .init(stage: .finished, answer: short),
-                                          staleDate: Date().addingTimeInterval(12)))
-            try? await Task.sleep(nanoseconds: 10_000_000_000)
-            await activity.end(nil, dismissalPolicy: .immediate)
+            if let seconds = kind.displaySeconds {
+                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true),
+                    staleDate: Date().addingTimeInterval(Double(seconds))))
+                try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+                await activity.end(nil, dismissalPolicy: .immediate)
+            } else {
+                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short), staleDate: nil))
+                // No app-imposed timeout for longer study feedback. The user or
+                // the next review may close it, and iOS still manages its lifetime.
+            }
         } catch {
             await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: Date().addingTimeInterval(8)))
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             await activity.end(nil, dismissalPolicy: .immediate)
             throw error
+        }
+        return .result()
+    }
+}
+
+struct EndStudyFeedback: LiveActivityIntent {
+    static var title: LocalizedStringResource = "关闭自学反馈"
+    static var description = IntentDescription("结束拾题的全部自学实时活动。")
+    static var openAppWhenRun = false
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        for activity in Activity<ReviewProgressAttributes>.activities {
+            await activity.end(nil, dismissalPolicy: .immediate)
         }
         return .result()
     }

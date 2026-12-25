@@ -261,3 +261,13 @@ rejects { try TextReview.preview(AnswerService.probe + "\nC. 不同选项", bloc
 rejects { try TextReview.preview(AnswerService.probe + "\nC. 3\n其他题目", blocked: "") }
 rejects { try TextReview.preview("单选题：请选择？\nA. 甲\nC. 丙", blocked: "") }
 print("Exact duplicate option tests passed; ambiguous and missing labels rejected")
+
+precondition(TextReview.kind(raw: AnswerService.probe, question: textReviewPreview) == .choice)
+precondition(TextReview.kind(raw: "填空题\n太阳从____升起", question: "太阳从____升起") == .fill)
+precondition(TextReview.kind(raw: "简答题\n简述水的三种状态。", question: conciseQuestion) == .extended)
+precondition(ReviewQuestionKind.choice.displaySeconds == 2 && ReviewQuestionKind.fill.displaySeconds == 2)
+precondition(ReviewQuestionKind.extended.displaySeconds == nil)
+let objectiveRequest = try TextReview.request(settings: AISettings(), key: "fixture-token", question: textReviewPreview, kind: .choice)
+let obj = try JSONSerialization.jsonObject(with: objectiveRequest.httpBody!) as! [String: Any]
+precondition((obj["messages"] as! [[String:String]])[0]["content"]!.contains("仅输出正确选项的字母"))
+print("Question type and feedback display timing tests passed")

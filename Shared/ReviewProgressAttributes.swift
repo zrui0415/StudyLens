@@ -5,6 +5,7 @@ struct ReviewProgressAttributes: ActivityAttributes {
         enum Stage: String, Codable, Hashable { case processing, finished, failed }
         let stage: Stage
         var answer: String? = nil
+        var compactFeedback: Bool = false
         var label: String {
             switch stage {
             case .processing: return "正在生成自学反馈"

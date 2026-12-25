@@ -107,6 +107,13 @@ struct ReviewHome: View {
                 if !issue.isEmpty { Section("提示") { Text(issue).foregroundStyle(.secondary) } }
                 Section("设置") {
                     Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
+                    Button("关闭自学反馈") {
+                        Task {
+                            for activity in Activity<ReviewProgressAttributes>.activities {
+                                await activity.end(nil, dismissalPolicy: .immediate)
+                            }
+                        }
+                    }
                     Button("AI 设置") { showSettings = true }.disabled(busy)
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
