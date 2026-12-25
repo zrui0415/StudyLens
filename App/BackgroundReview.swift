@@ -81,7 +81,7 @@ struct SubmitStudyText: LiveActivityIntent {
         let question = try TextReview.preview(text, blocked: masks)
         let key = try Credentials.read(settings.keyID()) ?? ""
         let kind = TextReview.kind(raw: text, question: question)
-        let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind, fullReview: kind == .extended)
+        let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind)
 
         await activity.update(ActivityContent(state: .init(stage: .processing), staleDate: nil))
         do {
@@ -89,18 +89,8 @@ struct SubmitStudyText: LiveActivityIntent {
             let answer = try await TextReview.explain(request)
             try Task.checkCancellation()
             guard PersistentStudyActivity.current?.id == activity.id else { return .result() }
+            let short = TextReview.visibleFeedback(answer, kind: kind)
             let font = min(22, max(9, UserDefaults.standard.double(forKey: "feedbackFontSize")))
-            let short: String
-            let full: String
-            if kind == .extended {
-                let result = try TextReview.studyAnswer(answer, font: font)
-                full = result.full
-                short = result.summary
-            } else {
-                short = TextReview.visibleFeedback(answer, kind: kind)
-                full = kind == .judgment ? short : answer
-            }
-            try LatestReviewStore.save(full)
             if let seconds = kind.displaySeconds {
                 await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true, answerFontSize: font),
                                                    staleDate: Date().addingTimeInterval(Double(seconds))))
