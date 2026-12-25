@@ -10,12 +10,12 @@ struct ReviewWidgets: WidgetBundle {
 struct ReviewProgressWidget: Widget {
     private func compact(_ state: ReviewProgressAttributes.ContentState,
                          stale: Bool, limit: Int) -> String {
-        if stale { return "–" }
+        if stale { return "?" }
         if let answer = state.answer, !answer.isEmpty {
             return answer.count > limit ? "•••" : answer
         }
         switch state.stage {
-        case .idle: return "–"
+        case .idle: return "•"
         case .processing: return "…"
         case .finished: return "✓"
         case .failed: return "?"
