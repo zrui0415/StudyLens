@@ -36,7 +36,9 @@ struct ReviewProgressWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("拾题", systemImage: "text.viewfinder").foregroundStyle(.mint)
+                    if context.state.answer == nil || context.isStale {
+                        Label("拾题", systemImage: "text.viewfinder").foregroundStyle(.mint)
+                    }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if context.state.answer == nil {
@@ -45,8 +47,11 @@ struct ReviewProgressWidget: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if let answer = context.state.answer, !context.isStale {
-                        Text(answer).font(.headline).lineLimit(3)
-                            .minimumScaleFactor(0.65).privacySensitive()
+                        Text(answer)
+                            .font(.system(size: 9, weight: .semibold))
+                            .lineLimit(6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .privacySensitive()
                     } else {
                         Text(context.isStale ? "反馈已过期" : context.state.label)
                             .font(.headline).lineLimit(3).minimumScaleFactor(0.65)
