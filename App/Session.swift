@@ -58,7 +58,6 @@ final class Session: NSObject, ObservableObject {
         let config = SCStreamConfiguration()
         config.width = 1290
         config.height = 2796
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 4)
         config.capturesAudio = false
         let source = SCStream(filter: filter, configuration: config, delegate: self)
         let reader = FrameReader { [weak self] id, text in
