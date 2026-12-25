@@ -11,8 +11,9 @@ struct FilterOptions: View {
             Form {
                 Section {
                     Toggle("仅预览，不发给 AI", isOn: $draft.previewOnly)
+                    Toggle("冲突也发送", isOn: $draft.allowsPartial)
                 } footer: {
-                    Text("保存后用原快捷指令识别，在拾题首页核对题干和选项。仅预览会暂停自动答题。")
+                    Text("选项缺号、乱序或屏蔽词与题目冲突时，仍将筛选后的题目发给 AI。□ 表示缺失或已屏蔽的文字。开启「仅预览」后始终不会发送。")
                 }
                 Section {
                     TextEditor(text: $draft.blocked)

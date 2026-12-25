@@ -140,6 +140,10 @@ struct Dashboard: View {
                 }
                 Panel {
                     Label(session.submitted.isEmpty ? "题目预览 · 未发送" : "发给 AI 的文字", systemImage: "text.alignleft").font(.headline)
+                    if session.partial {
+                        Text("选项或屏蔽词有冲突，题目可能不完整。□ 表示缺失或已屏蔽的文字。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if session.recognized.isEmpty && !session.lastIssue.isEmpty {
                         Label(session.lastIssue, systemImage: "exclamationmark.circle")
                             .font(.subheadline).foregroundStyle(Color(red: 0.58, green: 0.29, blue: 0.04))

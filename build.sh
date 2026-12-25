@@ -8,7 +8,7 @@ command -v xcodegen >/dev/null || { echo "Install XcodeGen first"; exit 1; }
 id="${LENS_ID:-org.example.StudyLens}"
 if ! [[ "$id" =~ ^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$ ]]; then echo "Invalid bundle ID"; exit 1; fi
 mkdir -p build
-swiftc App/Practice.swift App/QuestionFilter.swift App/AnswerService.swift Tests/main.swift -o build/check
+swiftc App/Practice.swift App/QuestionFilter.swift App/ChoiceLayout.swift App/AnswerService.swift Tests/main.swift -o build/check
 build/check
 xcodegen generate
 xcodebuild -project StudyLens.xcodeproj -scheme StudyLens -configuration Release \

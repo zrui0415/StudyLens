@@ -101,7 +101,9 @@ for variant in [
 }
 func failure(_ raw: String, _ expected: FilterIssue, filter: TextFilter = TextFilter(), passes: Int = 2) {
     var calls = 0
-    let outcome = ExerciseText.read(filter: filter) { _ in calls += 1; return raw }
+    var strict = filter
+    strict.allowsPartial = false
+    let outcome = ExerciseText.read(filter: strict) { _ in calls += 1; return raw }
     guard case .failure(let issue) = outcome else { fatalError("Partial or private content escaped") }
     precondition(issue == expected && calls == passes, "Unexpected issue \(issue) with \(calls) attempts")
 }
@@ -129,6 +131,59 @@ let firstRead = ExerciseText.read(filter: TextFilter()) { correct in
 let firstText = try firstRead.get().question
 precondition(firstText == cleanQuestion && seen == [true])
 print("Choice layout, specific diagnostics, privacy stops and same-frame retry tests passed")
+
+let legacyFilter = Data(#"{"top":15,"bottom":10,"left":0,"right":0,"blocked":"甲\n乙","previewOnly":true}"#.utf8)
+var migrated = try JSONDecoder().decode(TextFilter.self, from: legacyFilter)
+precondition(migrated.allowsPartial && migrated.previewOnly && migrated.top == 15 && migrated.bottom == 10)
+precondition(migrated.blocked == "甲\n乙")
+migrated.allowsPartial = false
+let savedFilter = try JSONDecoder().decode(TextFilter.self, from: JSONEncoder().encode(migrated))
+precondition(savedFilter == migrated && !savedFilter.allowsPartial)
+
+// Verify the exact user message, including headers, identity and footer removal.
+let rawConflict = "12:34\n学习通\n示例人（0000000000）\n单选题\n\(expectedOptions)\n下一题\n无关文字"
+for (blocked, redacted) in [("甲", "甲"), ("b.", "B.")] {
+    let reading = try ExerciseText.read(filter: TextFilter(blocked: blocked)) { _ in rawConflict }.get()
+    let expected = expectedOptions.replacingOccurrences(of: redacted, with: "□")
+    precondition(reading.partial && reading.question == expected)
+    let request = try AnswerService.request(settings: AISettings(), key: "fixture-token", question: reading.question)
+    let packet = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+    let turns = packet["messages"] as! [[String: String]]
+    let inputs = turns.filter { $0["role"] == "user" }
+    precondition(inputs.count == 1 && inputs.first?["content"] == expected)
+}
+let gapText = "请选择正确的选项？\nA. 甲\nC. 丙"
+let gapRead = try ExerciseText.read(filter: TextFilter()) { _ in gapText }.get()
+precondition(gapRead.partial && gapRead.question == gapText)
+let blankRead = try ExerciseText.read(filter: TextFilter()) { _ in gapText + "\nD." }.get()
+precondition(blankRead.partial && blankRead.question == gapText + "\nD. □")
+let unsafeRead = ExerciseText.read(filter: TextFilter()) { _ in gapText + "\n验证码 123456" }
+guard case .failure(.sensitive) = unsafeRead else { fatalError("Privacy check skipped during fallback") }
+for question in [expectedOptions, expectedOptions + "\nE. 戊\nF. 己"] {
+    let reading = try ExerciseText.read(filter: TextFilter()) { _ in question + "\nA\nB\nC\nD" }.get()
+    precondition(!reading.partial && reading.question == question)
+}
+
+func box(_ text: String, _ x: CGFloat, _ y: CGFloat, alternatives: [String] = []) -> OCRBox {
+    OCRBox(text: text, rect: CGRect(x: x, y: y, width: 0.1, height: 0.03), alternatives: alternatives)
+}
+let anchors = [box("C. 丙", 0.05, 0.4), box("请选择正确的选项？", 0.05, 0.9), box("A. 甲", 0.05, 0.8)]
+let layout = anchors + [box("乙", 0.18, 0.6)]
+let marker = box("B", 0.05, 0.6)
+precondition(ChoiceLayout.render(anchors) == gapText)
+precondition(ChoiceLayout.recover(layout, extra: [], expected: "B", found: "C") == nil)
+precondition(ChoiceLayout.recover(anchors, extra: [marker], expected: "B", found: "C") == nil)
+precondition(ChoiceLayout.recover(layout, extra: [box("B", 0.05, 0.7)], expected: "B", found: "C") == nil)
+let repaired = try ExerciseText.read(filter: TextFilter(), repair: { expected, found in
+    ChoiceLayout.recover(layout, extra: [marker], expected: expected, found: found)
+}) { _ in ChoiceLayout.render(layout) }.get()
+precondition(!repaired.partial && repaired.question == "请选择正确的选项？\nA. 甲\nB. 乙\nC. 丙")
+let alternate = layout + [box("8", 0.05, 0.6, alternatives: ["B"])]
+let fromAlternative = ChoiceLayout.recover(alternate, extra: [], expected: "B", found: "C")
+let verifiedAlternative = try ExerciseText.extract(fromAlternative ?? "")
+precondition(verifiedAlternative == repaired.question)
+print("Layout and conflict tests passed")
+
 rejects { try ExerciseText.extract("桌面\n备忘录\n照片") }
 rejects { try ExerciseText.extract("单选题\n验证码 123456") }
 rejects { try ExerciseText.extract("单选题\n API Key: example") }

@@ -12,6 +12,7 @@ final class Session: NSObject, ObservableObject {
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var message = "等待开启共享"
     @Published private(set) var recognized = ""
+    @Published private(set) var partial = false
     @Published private(set) var ai = AISettings.load()
     @Published private(set) var filter = TextFilter.load()
     var sendingEnabled: Bool { ai.enabled && !filter.previewOnly }
@@ -115,6 +116,7 @@ final class Session: NSObject, ObservableObject {
         let id = UUID()
         token = id
         recognized = ""
+        partial = false
         lastIssue = ""
         submitted = ""
         phase = .reading
@@ -143,6 +145,7 @@ final class Session: NSObject, ObservableObject {
             return
         }
         recognized = reading.question
+        partial = reading.partial
         if sendingEnabled {
             solve(recognized, id: id)
         } else if filter.previewOnly {
@@ -337,6 +340,7 @@ final class Session: NSObject, ObservableObject {
         timeout?.cancel()
         expiry?.cancel()
         recognized = ""
+        partial = false
     }
 
     private func cleanUp(_ detail: String) async {

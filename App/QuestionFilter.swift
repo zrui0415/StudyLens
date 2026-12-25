@@ -8,6 +8,12 @@ struct TextFilter: Codable, Equatable {
     var right = 0
     var blocked = ""
     var previewOnly = false
+    // Missing in the 0.2.2 preferences. Keep the user's crop and blocked terms.
+    var sendConflicts: Bool?
+    var allowsPartial: Bool {
+        get { sendConflicts ?? true }
+        set { sendConflicts = newValue }
+    }
     var terms: [String] {
         blocked.components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -47,7 +53,7 @@ enum FilterIssue: LocalizedError, Equatable {
         case .tooLarge: return "选区内容过多，请将范围缩小到一道题。"
         case .noStem: return "没找到题干。请保留题号、题干开头和选项。"
         case .missingOptions: return "没有读到至少两个完整选项。请保留左侧选项字母和底部选项。"
-        case let .gap(expected, found): return "选项顺序异常，期待 \(expected) 却读到了 \(found)。请检查左侧裁切或遮挡。"
+        case let .gap(expected, found): return "未确认选项 \(expected)，接下来读到了 \(found)。请检查选项标号和正文。"
         case .blank(let label): return "读到了 \(label) 的标号，但没有选项正文。请让文字完整可见。"
         case .sensitive: return "检测到疑似隐私信息，已阻止发送。请避开通知、账号或验证码。"
         case .masked: return "屏蔽词与题目结构冲突。请检查是否屏蔽了选项字母、题号或常用文字。"
@@ -59,6 +65,7 @@ enum FilterIssue: LocalizedError, Equatable {
 struct Reading {
     let question: String
     let sample: Bool
+    var partial = false
 }
 
 // Filter within the OCR region. Do not fall back to raw OCR when parsing fails.
@@ -101,21 +108,77 @@ enum ExerciseText {
     }
 
     // A second local pass can recover labels changed by language correction.
-    // Never choose a less restricted crop or return partially parsed text.
-    static func read(filter: TextFilter, recognize: (Bool) throws -> String) -> Result<Reading, FilterIssue> {
+    // Only use the original region. Prefer complete results over a redacted fallback.
+    static func read(filter: TextFilter, repair: ((String, String) -> String?)? = nil,
+                     recognize: (Bool) throws -> String) -> Result<Reading, FilterIssue> {
         var initial: FilterIssue?
+        var candidate: String?
         for correction in [true, false] {
+            var raw = ""
             do {
-                let raw = try recognize(correction)
+                raw = try recognize(correction)
                 let question = try extract(raw, filter: filter)
                 return .success(Reading(question: question, sample: Practice.matches(raw)))
             } catch {
                 let issue = error as? FilterIssue ?? .vision
-                if !issue.canRetry { return .failure(issue) }
+                switch issue {
+                case .masked:
+                    candidate = raw
+                    initial = issue
+                case .gap, .blank, .missingOptions:
+                    if candidate == nil { candidate = raw }
+                default:
+                    if !issue.canRetry { return .failure(issue) }
+                }
                 if initial == nil || initial == .vision || initial == .empty { initial = issue }
+                if issue == .masked { break }
             }
         }
+        if case let .gap(expected, found)? = initial,
+           let repaired = repair?(expected, found) {
+            do {
+                let text = try extract(repaired, filter: filter)
+                return .success(Reading(question: text, sample: Practice.matches(repaired)))
+            } catch FilterIssue.sensitive { return .failure(.sensitive) }
+              catch { /* Use only the original selected region below. */ }
+        }
+        if filter.allowsPartial, let raw = candidate {
+            do {
+                // Find boundaries before applying user masks, then redact the
+                // rendered question. Never forward the original OCR block.
+                let parsed = try parse(raw, filter: TextFilter(), partial: true)
+                let masked = try redact(parsed, terms: filter.terms)
+                return .success(Reading(question: masked, sample: false, partial: true))
+            } catch let issue as FilterIssue { return .failure(issue) }
+              catch { return .failure(.noStem) }
+        }
         return .failure(initial ?? .vision)
+    }
+
+    private static func maskRules(_ terms: [String]) throws -> [NSRegularExpression] {
+        try terms.map { term in
+            let pattern = term.filter { !$0.isWhitespace }.map {
+                NSRegularExpression.escapedPattern(for: String($0))
+            }.joined(separator: #"\s*"#)
+            guard let rule = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else {
+                throw FilterIssue.masked
+            }
+            return rule
+        }
+    }
+
+    private static func redact(_ parsed: String, terms: [String]) throws -> String {
+        var text = parsed
+        for rule in try maskRules(terms) {
+            text = rule.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "□")
+        }
+        let compact = text.filter { !$0.isWhitespace }
+        guard !terms.contains(where: { compact.localizedCaseInsensitiveContains($0.filter { !$0.isWhitespace }) })
+        else { throw FilterIssue.masked }
+        guard !matches(text, sensitive), !matches(compact, sensitive) else { throw FilterIssue.sensitive }
+        guard let stem = text.components(separatedBy: .newlines).first,
+              stem.contains(where: { $0.isLetter || $0.isNumber }) else { throw FilterIssue.noStem }
+        return text
     }
 
     private static func expandChoices(_ input: [String]) -> [String] {
@@ -143,13 +206,10 @@ enum ExerciseText {
         return expanded.map { $0.replacingOccurrences(of: packed, with: "$1. ", options: .regularExpression) }
     }
 
-    private static func parse(_ raw: String, filter: TextFilter) throws -> String {
+    private static func parse(_ raw: String, filter: TextFilter, partial: Bool = false) throws -> String {
         guard raw.count <= 24000 else { throw FilterIssue.tooLarge }
         let terms = filter.terms
-        let masks = terms.map { term in
-            term.filter { !$0.isWhitespace }.map { NSRegularExpression.escapedPattern(for: String($0)) }
-                .joined(separator: #"\s*"#)
-        }.compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+        let masks = try maskRules(terms)
         var rows = raw.components(separatedBy: .newlines).map(trim).filter { !$0.isEmpty }
         guard rows.count <= 400 else { throw FilterIssue.tooLarge }
         // Collect name/ID echoes only in memory. A separate name and long number
@@ -226,6 +286,7 @@ enum ExerciseText {
         }
         var stem = ""
         var options: [String] = []
+        var labels: [Int] = []
         let letters = Array("ABCDEFGH")
         for (i, original) in rows.enumerated() where i >= start {
             if matches(original, footer) { break }
@@ -244,14 +305,16 @@ enum ExerciseText {
             if matches(line, option), let c = line.first,
                let at = letters.firstIndex(of: Character(String(c).folding(options: .widthInsensitive, locale: nil).uppercased())) {
                 guard !stem.isEmpty else { throw FilterIssue.noStem }
+                if at == 0, options.count >= 4, options.allSatisfy({ !$0.isEmpty }) { break }
                 guard options.count < letters.count else { throw FilterIssue.tooLarge }
-                if at == options.count - 1, options.last == "", !strip(line, option).isEmpty {
-                    options[at] = strip(line, option)
+                if at == labels.last, options.last == "", !strip(line, option).isEmpty {
+                    options[options.count-1] = strip(line, option)
                     continue
                 }
-                guard at == options.count else {
+                guard partial || at == options.count else {
                     throw FilterIssue.gap(String(letters[options.count]), String(letters[at]))
                 }
+                labels.append(at)
                 options.append(strip(line, option))
             } else if options.isEmpty {
                 stem = glue(stem, line)
@@ -261,9 +324,10 @@ enum ExerciseText {
             }
         }
         guard !stem.isEmpty, stem.contains(where: { $0.isLetter || $0.isNumber }) else { throw FilterIssue.noStem }
-        if let at = options.firstIndex(of: "") { throw FilterIssue.blank(String(letters[at])) }
-        guard options.isEmpty && !choiceType || options.count >= 2 else { throw FilterIssue.missingOptions }
-        let rendered = [stem] + options.enumerated().map { "\(letters[$0.offset]). \($0.element)" }
+        if !partial, let at = options.firstIndex(of: "") { throw FilterIssue.blank(String(letters[labels[at]])) }
+        guard options.isEmpty && !choiceType || (partial ? options.contains { !$0.isEmpty } : options.count >= 2)
+        else { throw FilterIssue.missingOptions }
+        let rendered = [stem] + options.enumerated().map { "\(letters[labels[$0.offset]]). \($0.element.isEmpty ? "□" : $0.element)" }
         let text = rendered.joined(separator: "\n")
         let squashed = text.filter { !$0.isWhitespace }
         guard text.count >= 4 else { throw FilterIssue.noStem }

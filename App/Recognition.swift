@@ -5,7 +5,7 @@ import ScreenCaptureKit
 import Vision
 
 // This gate holds only a request token. The pixel buffer lives on the stream
-// callback stack during a single synchronous Vision request, never in UI state.
+// callback stack during synchronous Vision passes, never in UI state.
 final class FrameReader: NSObject, SCStreamOutput {
     private let lock = NSLock()
     private var request: (UUID, TextFilter)?
@@ -43,17 +43,33 @@ final class FrameReader: NSObject, SCStreamOutput {
               let image = CMSampleBufferGetImageBuffer(sampleBuffer),
               let (token, filter) = claim() else { return }
         autoreleasepool {
-            let result = ExerciseText.read(filter: filter) { correction in
-                guard current(token) else { throw CancellationError() }
+            func boxes(correction: Bool, english: Bool = false) throws -> [OCRBox] {
+                guard self.current(token) else { throw CancellationError() }
                 let task = VNRecognizeTextRequest()
                 task.regionOfInterest = filter.region
                 task.recognitionLevel = .accurate
-                task.recognitionLanguages = ["zh-Hans", "en-US"]
+                task.recognitionLanguages = english ? ["en-US"] : ["zh-Hans", "en-US"]
                 task.usesLanguageCorrection = correction
                 let handler = VNImageRequestHandler(cvPixelBuffer: image, orientation: .up, options: [:])
                 try handler.perform([task])
-                let lines = (task.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                return lines.joined(separator: "\n")
+                return (task.results ?? []).compactMap { observation -> OCRBox? in
+                    let candidates = observation.topCandidates(3)
+                    guard let first = candidates.first else { return nil }
+                    return OCRBox(text: first.string, rect: observation.boundingBox,
+                                  alternatives: candidates.dropFirst().map(\.string))
+                }
+            }
+            var firstPass: [OCRBox] = []
+            let result = ExerciseText.read(filter: filter, repair: { expected, found in
+                if let text = ChoiceLayout.recover(firstPass, extra: [], expected: expected, found: found) {
+                    return text
+                }
+                guard let extra = try? boxes(correction: false, english: true) else { return nil }
+                return ChoiceLayout.recover(firstPass, extra: extra, expected: expected, found: found)
+            }) { correction in
+                let lines = try boxes(correction: correction)
+                if firstPass.isEmpty { firstPass = lines }
+                return ChoiceLayout.render(lines)
             }
             if current(token) { deliver(token, result) }
         }
