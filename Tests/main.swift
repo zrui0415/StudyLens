@@ -244,3 +244,8 @@ let explanation = try TextReview.decode(textReviewData, status: 200)
 precondition(explanation.contains("复习"))
 rejects { try TextReview.decode(textReviewData, status: 401) }
 print("Text import preview, review request and response tests passed")
+
+let conciseQuestion = try TextReview.preview("简答题\n简述水的三种状态。", blocked: "")
+precondition(conciseQuestion == "简述水的三种状态。")
+precondition(textReviewMessages[0]["content"]!.contains("一到两句"))
+print("Concise short-answer review and one-question filtering tests passed")

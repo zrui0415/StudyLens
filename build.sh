@@ -14,7 +14,8 @@ xcodebuild -project StudyLensText.xcodeproj -scheme StudyLensText -configuration
   TARGETED_DEVICE_FAMILY=1 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO LENS_ID="$id" build
 app="$PWD/build/Derived/Build/Products/Release-iphoneos/StudyLensText.app"
 test -f "$app/StudyLensText"
-plutil -lint "$app/Info.plist"
+test -f "$app/PlugIns/ReviewIsland.appex/ReviewIsland"
+plutil -lint "$app/Info.plist" "$app/PlugIns/ReviewIsland.appex/Info.plist"
 out=$(mktemp -d "$PWD/build/package.XXXXXXXX")
 mkdir "$out/Payload"
 ditto "$app" "$out/Payload/StudyLensText.app"

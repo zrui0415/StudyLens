@@ -1,5 +1,6 @@
 import SwiftUI
 import AppIntents
+import ActivityKit
 
 @MainActor
 final class ReviewInbox: ObservableObject {
@@ -49,12 +50,13 @@ struct StudyLensTextApp: App {
 struct ReviewHome: View {
     @StateObject private var inbox = ReviewInbox.shared
     @State private var settings = AISettings.load()
-    @State private var blocked = ""
+    @AppStorage("reviewBlockedTerms") private var blocked = ""
     @State private var preview = ""
     @State private var explanation = ""
     @State private var issue = ""
     @State private var showSettings = false
-    @State private var confirmSend = false
+    @AppStorage("reviewProgressEnabled") private var showProgress = false
+    @State private var progress: Activity<ReviewProgressAttributes>?
     @State private var busy = false
     @State private var job: Task<Void, Never>?
     @State private var generation = UUID()
@@ -83,26 +85,26 @@ struct ReviewHome: View {
                         .frame(minHeight: 70)
                         .privacySensitive()
                         .accessibilityLabel("屏蔽词")
-                    Button("本地筛选并预览") { makePreview() }
-                        .disabled(inbox.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy)
+                    Text("导入或编辑文字后自动在本机筛选。").font(.caption)
                 } header: { Text("隐私过滤") } footer: { Text("每行一个屏蔽词，如姓名或学号。未通过完整性检查的文本不会提交。") }
                 if !preview.isEmpty {
                     Section {
                         Text(preview).textSelection(.enabled).privacySensitive()
                         Button {
-                            confirmSend = true
+                            review()
                         } label: {
                             if busy { ProgressView() }
-                            else { Label("生成复习解析", systemImage: "book") }
+                            else { Label("确认发送并获取精简答案", systemImage: "book") }
                         }.disabled(busy)
                     } header: { Text("待发送内容") }
-                      footer: { Text("仅此筛选结果会发给已配置的 AI 服务。") }
+                      footer: { Text("点击确认即将此筛选结果发送至所选 AI 服务，可能产生费用。仅在允许使用 AI 的自学中使用。") }
                 }
                 if !explanation.isEmpty {
-                    Section("复习解析") { Text(explanation).textSelection(.enabled) }
+                    Section("精简复习答案") { Text(explanation).textSelection(.enabled) }
                 }
                 if !issue.isEmpty { Section("提示") { Text(issue).foregroundStyle(.secondary) } }
                 Section("设置") {
+                    Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
                     Button("AI 设置") { showSettings = true }.disabled(busy)
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
@@ -110,13 +112,10 @@ struct ReviewHome: View {
             .navigationTitle("拾题 · 文本版")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
             .sheet(isPresented: $showSettings) { AIOptions(settings: settings) { value in settings = value } }
-            .onChange(of: inbox.text) { _, _ in invalidate() }
-            .onChange(of: inbox.importID) { _, _ in invalidate() }
-            .onChange(of: blocked) { _, _ in invalidate() }
-            .confirmationDialog("确认发送已预览的学习资料？", isPresented: $confirmSend, titleVisibility: .visible) {
-                Button("发送并生成解析") { review() }
-                Button("取消", role: .cancel) { }
-            } message: { Text("仅在允许的自学场景使用。发送文字可能产生费用。") }
+            .onAppear { makePreview() }
+            .onChange(of: inbox.text) { _, _ in makePreview() }
+            .onChange(of: inbox.importID) { _, _ in makePreview() }
+            .onChange(of: blocked) { _, _ in makePreview() }
         }
     }
 
@@ -124,6 +123,10 @@ struct ReviewHome: View {
         generation = UUID()
         job?.cancel()
         job = nil
+        if let old = progress {
+            progress = nil
+            Task { await old.end(nil, dismissalPolicy: .immediate) }
+        }
         busy = false
         preview = ""
         explanation = ""
@@ -131,7 +134,7 @@ struct ReviewHome: View {
     }
     private func makePreview() {
         invalidate()
-        editing = false
+        guard !inbox.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             preview = try TextReview.preview(inbox.text, blocked: blocked)
         } catch { issue = error.localizedDescription }
@@ -146,7 +149,12 @@ struct ReviewHome: View {
             let request = try TextReview.request(settings: settings, key: key, question: checked)
             let id = UUID()
             generation = id
+            editing = false
             busy = true
+            if showProgress && ActivityAuthorizationInfo().areActivitiesEnabled {
+                progress = try? Activity.request(attributes: ReviewProgressAttributes(),
+                    content: ActivityContent(state: .init(stage: .processing), staleDate: Date().addingTimeInterval(60)), pushType: nil)
+            }
             issue = ""
             explanation = ""
             job = Task { @MainActor in
@@ -154,9 +162,17 @@ struct ReviewHome: View {
                     let result = try await TextReview.explain(request)
                     guard !Task.isCancelled, generation == id else { return }
                     explanation = result
+                    if let finished = progress {
+                        progress = nil
+                        await finished.end(ActivityContent(state: .init(stage: .finished), staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15)))
+                    }
                 } catch {
                     guard !Task.isCancelled, generation == id else { return }
                     issue = error.localizedDescription
+                    if let failed = progress {
+                        progress = nil
+                        await failed.end(ActivityContent(state: .init(stage: .failed), staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(10)))
+                    }
                 }
                 if generation == id { busy = false }
             }

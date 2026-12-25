@@ -70,11 +70,11 @@ struct Reading {
 
 // Filter within the OCR region. Do not fall back to raw OCR when parsing fails.
 enum ExerciseText {
-    private static let typePattern = #"^[\[【(（]?(?:单项选择|多项选择|单选|多选|判断|填空|选择)题[\]】)）]?\s*[:：]?\s*"#
+    private static let typePattern = #"^[\[【(（]?(?:单项选择|多项选择|单选|多选|判断|填空|简答|问答|计算|论述|选择)题[\]】)）]?\s*[:：]?\s*"#
     private static let score = #"^(?:第\s*)?\d{1,3}\s*(?:[.、．)）题]|题[.、．]?)?\s*[（(]\s*\d+(?:[.．]\d+)?\s*分\s*[）)]\s*"#
     private static let ordinal = #"^(?:第\s*\d{1,3}\s*题|\d{1,3}\s*[.、．)）](?!\d))\s*"#
     private static let option = #"^[A-Ha-hＡ-Ｈ](?:\s*[.、．:：)）｡。]\s*|\s+|$)"#
-    private static let signal = #"[？?]|_{2,}|[（(]\s*[)）]|下列|以下哪|是否正确|正确的是|错误的是|哪一项"#
+    private static let signal = #"[？?]|_{2,}|[（(]\s*[)）]|下列|以下哪|是否正确|正确的是|错误的是|哪一项|简述|请说明|试述|为什么|如何"#
     private static let footer = #"^(?:上一题|下一题|提交答案|交卷|确认提交|答案解析|参考答案|识别一次|结束共享|查看解析|返回首页|收藏本题|答题卡|提交试卷|暂存答案|本地样题)"#
     private static let noise = #"^(?:[a-zA-Z⚑⚐]?(?:取消)?标记(?:本题)?|[（(]?共\d+题[,，、]?\d*(?:[.．]\d+)?分?[）)]?|[（(]\d+(?:[.．]\d+)?分[）)]|返回|学习通|剩余时间.*|当前进度.*|[0-9]{1,2}[:：]\d\d(?::\d\d)?|[LlI]?\d{1,3}['′’]\d{1,2}["″”]?|[01Il|]*(?:[45]G[A+]?|LTE)\d{0,3}%?|单选练习SL4702|由DeepSeek回答)$"#
     private static let identity = #"^(?:姓名|学号|考号|班级|学校|考生号|准考证号)\s*[:：]|^[\p{Han}·]{1,6}\s*[(（]?\s*\d{6,14}\s*[)）]?$"#
