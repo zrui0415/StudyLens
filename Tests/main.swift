@@ -271,3 +271,12 @@ let objectiveRequest = try TextReview.request(settings: AISettings(), key: "fixt
 let obj = try JSONSerialization.jsonObject(with: objectiveRequest.httpBody!) as! [String: Any]
 precondition((obj["messages"] as! [[String:String]])[0]["content"]!.contains("仅输出正确选项的字母"))
 print("Question type and feedback display timing tests passed")
+
+let judgmentRaw = "判断题\n水在标准大气压下的沸点为100摄氏度。"
+let judgmentPreview = try TextReview.preview(judgmentRaw, blocked: "")
+precondition(TextReview.kind(raw: judgmentRaw, question: judgmentPreview) == .judgment)
+precondition(ReviewQuestionKind.judgment.displaySeconds == 2)
+let judgmentRequest = try TextReview.request(settings: AISettings(), key: "fixture-token", question: judgmentPreview, kind: .judgment)
+let judgmentPayload = try JSONSerialization.jsonObject(with: judgmentRequest.httpBody!) as! [String: Any]
+precondition((judgmentPayload["messages"] as! [[String:String]])[0]["content"]!.contains("只输出正确或错误"))
+print("Judgment question type, concise feedback and two-second policy tests passed")
