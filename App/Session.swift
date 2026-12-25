@@ -3,6 +3,7 @@ import Combine
 import CoreMedia
 import Foundation
 import ScreenCaptureKit
+import UIKit
 
 @MainActor
 final class Session: NSObject, ObservableObject {
@@ -12,6 +13,19 @@ final class Session: NSObject, ObservableObject {
     @Published private(set) var message = "等待开启共享"
     @Published private(set) var recognized = ""
     @Published private(set) var islandNote = ""
+    @Published private(set) var islandStatus = "未启动"
+    @Published private(set) var testing = false
+    @Published private(set) var allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+    let extensionPresent: Bool = {
+        guard let folder = Bundle.main.builtInPlugInsURL,
+              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        else { return false }
+        return files.contains { $0.pathExtension == "appex" &&
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent("LensIsland").path) }
+    }()
+    private var observer: Task<Void, Never>?
+    private var waitingForActive = false
+    private var didCleanOldActivities = false
     @Published private(set) var symbol = "–"
     var isRunning: Bool { phase == .ready || phase == .reading }
 
@@ -25,7 +39,7 @@ final class Session: NSObject, ObservableObject {
     private var updates: Task<Void, Never>?
 
     func choose() {
-        guard phase == .idle else { return }
+        guard phase == .idle, !testing else { return }
         phase = .choosing
         message = "请在系统面板确认共享整个屏幕"
         islandNote = ""
@@ -77,7 +91,7 @@ final class Session: NSObject, ObservableObject {
         guard current === source else { return }
         phase = .ready
         message = "共享中，等待识别"
-        startIsland()
+        startIsland(test: false)
         expiry = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: 600_000_000_000) } catch { return }
             await self?.stop()
@@ -118,18 +132,107 @@ final class Session: NSObject, ObservableObject {
         }
     }
 
-    private func startIsland() {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-            islandNote = "实时活动未开启，可在系统设置中允许拾题显示实时活动。"
+    func prepare() async {
+        guard !didCleanOldActivities else { return }
+        didCleanOldActivities = true
+        for old in Activity<SessionAttributes>.activities where old.id != island?.id {
+            await old.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    func foreground() {
+        allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        if waitingForActive && isRunning && island == nil {
+            startIsland(test: false)
+        } else if let island {
+            observe(island.activityState, id: island.id)
+        }
+    }
+
+    func testIsland() {
+        guard phase == .idle, !testing else { return }
+        startIsland(test: true)
+    }
+
+    func retryIsland() {
+        guard isRunning, island == nil else { return }
+        startIsland(test: false)
+    }
+
+    var canRetry: Bool { isRunning && island == nil }
+
+    func endTest() async {
+        guard testing, let test = island else { return }
+        observer?.cancel()
+        island = nil
+        await test.end(nil, dismissalPolicy: .immediate)
+        testing = false
+        islandStatus = "测试已结束"
+        islandNote = ""
+    }
+
+    private func observe(_ state: ActivityState, id: String) {
+        guard id == island?.id else { return }
+        switch state {
+        case .active: islandStatus = "系统已启动"
+        case .pending: islandStatus = "等待系统启动"
+        case .stale: islandStatus = "等待更新"
+        case .ended, .dismissed:
+            islandStatus = state == .ended ? "活动已结束" : "活动已移除"
+            island = nil
+            testing = false
+            islandNote = ""
+        @unknown default: islandStatus = "状态未知"
+        }
+    }
+
+    private func startIsland(test: Bool) {
+        guard island == nil else { return }
+        waitingForActive = false
+        islandNote = ""
+        allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        guard extensionPresent else {
+            islandStatus = "未找到灵动岛扩展"
+            islandNote = "请检查重签后的 IPA 是否保留 LensIsland.appex。"
+            return
+        }
+        guard allowed else {
+            islandStatus = "权限未开启"
+            islandNote = "在系统设置中允许拾题显示实时活动，然后返回重试。"
+            return
+        }
+        guard UIApplication.shared.applicationState == .active else {
+            waitingForActive = !test
+            islandStatus = "等待拾题回到前台"
             return
         }
         do {
-            let state = SessionAttributes.ContentState(symbol: "–", message: message)
-            island = try Activity.request(attributes: SessionAttributes(),
+            let state = SessionAttributes.ContentState(symbol: test ? "OK" : symbol,
+                message: test ? "灵动岛测试 · 未共享屏幕" : message)
+            let activity = try Activity.request(attributes: SessionAttributes(),
                 content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(600)),
                 pushType: nil)
+            island = activity
+            testing = test
+            if test { islandNote = "上滑回主屏幕查看 OK，也可以锁屏查看拾题卡片。返回后点结束测试。" }
+            observe(activity.activityState, id: activity.id)
+            observer?.cancel()
+            observer = Task { [weak self] in
+                for await state in activity.activityStateUpdates {
+                    guard !Task.isCancelled else { return }
+                    self?.observe(state, id: activity.id)
+                    if state == .ended || state == .dismissed { return }
+                }
+            }
         } catch {
-            islandNote = "实时活动未能启动，仍可在拾题内查看结果。"
+            let failure = error as NSError
+            let reason = (error as? ActivityAuthorizationError).map { String(describing: $0) }
+                ?? failure.localizedDescription
+            islandStatus = "启动失败"
+            islandNote = "\(reason) · \(failure.domain) (\(failure.code))"
+            if let cause = error as? ActivityAuthorizationError, case .visibility = cause {
+                waitingForActive = !test
+            }
         }
     }
 
@@ -155,6 +258,7 @@ final class Session: NSObject, ObservableObject {
     }
 
     func stop() async {
+        if testing { await endTest(); return }
         if phase == .choosing { cancelChoice("已取消"); return }
         guard isRunning, let source = current else { return }
         phase = .stopping
@@ -181,6 +285,9 @@ final class Session: NSObject, ObservableObject {
 
     private func cleanUp(_ detail: String) async {
         phase = .stopping
+        waitingForActive = false
+        observer?.cancel()
+        observer = nil
         disarm()
         current = nil
         output = nil
@@ -190,6 +297,7 @@ final class Session: NSObject, ObservableObject {
             await island.end(nil, dismissalPolicy: .immediate)
         }
         island = nil
+        islandStatus = "未启动"
         updates = nil
         islandNote = ""
         symbol = "–"

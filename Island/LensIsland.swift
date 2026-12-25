@@ -3,13 +3,19 @@ import SwiftUI
 import WidgetKit
 
 @main
+struct StudyLensWidgets: WidgetBundle {
+    var body: some Widget {
+        LensIsland()
+    }
+}
+
 struct LensIsland: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SessionAttributes.self) { context in
             HStack(spacing: 14) {
                 Image(systemName: "text.viewfinder").foregroundStyle(.mint)
                 VStack(alignment: .leading) {
-                    Text("拾题 · 屏幕共享").font(.caption).foregroundStyle(.secondary)
+                    Text("拾题").font(.caption).foregroundStyle(.secondary)
                     Text(context.state.message).font(.headline)
                 }
                 Spacer()
@@ -30,9 +36,10 @@ struct LensIsland: Widget {
             } compactLeading: {
                 Image(systemName: "text.viewfinder").foregroundStyle(.mint)
             } compactTrailing: {
-                Text(context.state.symbol).font(.headline.monospacedDigit())
+                Text(context.state.symbol == "–" ? "识" : context.state.symbol).font(.headline.monospacedDigit())
             } minimal: {
-                Text(context.state.symbol).font(.caption2.bold()).minimumScaleFactor(0.6)
+                Text(context.state.symbol == "–" ? "识" : context.state.symbol).font(.caption2.bold()).minimumScaleFactor(0.6)
+                    .foregroundStyle(.mint)
             }
         }
     }

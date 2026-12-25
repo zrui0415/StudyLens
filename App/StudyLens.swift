@@ -44,8 +44,9 @@ struct Dashboard: View {
                         Text(session.symbol).font(.title.bold().monospacedDigit()).foregroundStyle(.mint)
                     }
                     Text(session.message).font(.title2.bold())
-                    if !session.islandNote.isEmpty { Text(session.islandNote).font(.footnote) }
-                    if session.phase == .idle {
+                    if session.testing {
+                        action("结束测试", icon: "stop.circle") { Task { await session.endTest() } }
+                    } else if session.phase == .idle {
                         action("开启屏幕共享", icon: "rectangle.on.rectangle") { session.choose() }
                     } else if session.isRunning {
                         action("结束共享并清空文字", icon: "stop.circle") {
@@ -58,8 +59,32 @@ struct Dashboard: View {
                 .padding(22).foregroundStyle(.white)
                 .background(LinearGradient(colors: [ink, lagoon], startPoint: .topLeading, endPoint: .bottomTrailing),
                             in: RoundedRectangle(cornerRadius: 26))
-                Text("开启后系统会持续共享全屏，包括可能出现的通知。只在触发时识别一帧，不写入相册，不上传。约 10 分钟后自动请求停止。")
+                Text("开启共享后系统会持续共享全屏，包括可能出现的通知。只在触发时识别一帧，不写入相册，不上传。约 10 分钟后自动请求停止。")
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+                Panel {
+                    HStack {
+                        Label("灵动岛", systemImage: "livephoto").font(.headline)
+                        Spacer()
+                        Text(session.islandStatus).font(.subheadline.bold()).foregroundStyle(lagoon)
+                    }
+                    Text("实时活动权限\(session.allowed ? "已开" : "未开")  ·  \(session.extensionPresent ? "已找到扩展文件" : "未找到扩展文件")")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if !session.islandNote.isEmpty {
+                        Text(session.islandNote).font(.subheadline).textSelection(.enabled)
+                    }
+                    if !session.allowed {
+                        Button("打开拾题设置") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }.tint(lagoon)
+                    } else if session.canRetry {
+                        Button("重新启动实时活动") { session.retryIsland() }.tint(lagoon)
+                    } else if session.phase == .idle && !session.testing {
+                        Button("单独测试灵动岛") { session.testIsland() }
+                            .buttonStyle(.bordered).tint(lagoon)
+                    }
+                }
                 Panel {
                     Button { sample = true } label: {
                         HStack {
@@ -90,12 +115,9 @@ struct Dashboard: View {
         .background(Color(red: 0.94, green: 0.96, blue: 0.95))
         .foregroundStyle(ink).preferredColorScheme(.light)
         .fullScreenCover(isPresented: $sample) { SamplePage(session: session) }
-        .task {
-            if session.phase == .idle {
-                for old in Activity<SessionAttributes>.activities {
-                    await old.end(nil, dismissalPolicy: .immediate)
-                }
-            }
+        .task { await session.prepare() }
+        .onChange(of: scene) { _, phase in
+            if phase == .active { session.foreground() }
         }
     }
 
