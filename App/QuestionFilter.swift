@@ -291,6 +291,7 @@ enum ExerciseText {
         var stem = ""
         var options: [String] = []
         var labels: [Int] = []
+        var duplicateLabel: Int?
         let letters = Array("ABCDEFGH")
         for (i, original) in rows.enumerated() where i >= start {
             if matches(original, footer) { break }
@@ -309,9 +310,17 @@ enum ExerciseText {
             if matches(line, option), let c = line.first,
                let at = letters.firstIndex(of: Character(String(c).folding(options: .widthInsensitive, locale: nil).uppercased())) {
                 guard !stem.isEmpty else { throw FilterIssue.noStem }
+                duplicateLabel = nil
                 if at == 0, options.count >= 4, options.allSatisfy({ !$0.isEmpty }) { break }
+                let body = strip(line, option)
+                // Ignore only an exact nonempty duplicate, never relabel or guess.
+                if let existing = labels.firstIndex(of: at), !body.isEmpty,
+                   !options[existing].isEmpty, options[existing] == body {
+                    duplicateLabel = at
+                    continue
+                }
                 guard options.count < letters.count else { throw FilterIssue.tooLarge }
-                if at == labels.last, options.last == "", !strip(line, option).isEmpty {
+                if at == labels.last, options.last == "", !body.isEmpty {
                     options[options.count-1] = strip(line, option)
                     continue
                 }
@@ -320,6 +329,10 @@ enum ExerciseText {
                 }
                 labels.append(at)
                 options.append(strip(line, option))
+            } else if let duplicateLabel {
+                // A new continuation after an echoed option is ambiguous: fail rather
+                // than accidentally append it to the previously accepted option.
+                throw FilterIssue.gap(String(letters[min(options.count, letters.count - 1)]), String(letters[duplicateLabel]))
             } else if options.isEmpty {
                 stem = glue(stem, line)
             } else {

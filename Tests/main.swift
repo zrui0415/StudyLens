@@ -253,3 +253,11 @@ print("Concise short-answer review and one-question filtering tests passed")
 precondition(TextReview.visibleFeedback("  简明复习答案  ") == "简明复习答案")
 precondition(TextReview.visibleFeedback(String(repeating: "字", count: 300)).count == 140)
 print("Live Activity feedback length tests passed")
+
+let repeatedChoices = "单选题：1 + 1 等于多少？\nA. 1\nB. 2\nC. 3\nD. 4\nC. 3\nD. 4"
+let deduplicated = try TextReview.preview(repeatedChoices, blocked: "")
+precondition(deduplicated == textReviewPreview)
+rejects { try TextReview.preview(AnswerService.probe + "\nC. 不同选项", blocked: "") }
+rejects { try TextReview.preview(AnswerService.probe + "\nC. 3\n其他题目", blocked: "") }
+rejects { try TextReview.preview("单选题：请选择？\nA. 甲\nC. 丙", blocked: "") }
+print("Exact duplicate option tests passed; ambiguous and missing labels rejected")
