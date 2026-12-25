@@ -208,6 +208,10 @@ enum ExerciseText {
 
     private static func parse(_ raw: String, filter: TextFilter, partial: Bool = false) throws -> String {
         guard raw.count <= 24000 else { throw FilterIssue.tooLarge }
+        // A code notification can look just like a name followed by a student ID.
+        // Check before removing watermarks or applying user masks, even across lines.
+        guard !matches(raw, #"验\s*证\s*码|动\s*态\s*口\s*令|短\s*信\s*密\s*码"#)
+        else { throw FilterIssue.sensitive }
         let terms = filter.terms
         let masks = try maskRules(terms)
         var rows = raw.components(separatedBy: .newlines).map(trim).filter { !$0.isEmpty }

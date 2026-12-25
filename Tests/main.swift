@@ -157,8 +157,12 @@ let gapRead = try ExerciseText.read(filter: TextFilter()) { _ in gapText }.get()
 precondition(gapRead.partial && gapRead.question == gapText)
 let blankRead = try ExerciseText.read(filter: TextFilter()) { _ in gapText + "\nD." }.get()
 precondition(blankRead.partial && blankRead.question == gapText + "\nD. □")
-let unsafeRead = ExerciseText.read(filter: TextFilter()) { _ in gapText + "\n验证码 123456" }
-guard case .failure(.sensitive) = unsafeRead else { fatalError("Privacy check skipped during fallback") }
+for notification in ["验证码 123456", "验 证\n码 123456", "动态口令 123456", "短信密码 123456"] {
+    let unsafeRead = ExerciseText.read(filter: TextFilter(blocked: "甲\n验证码")) { _ in gapText + "\n" + notification }
+    guard case .failure(.sensitive) = unsafeRead else { fatalError("Privacy check skipped during fallback") }
+}
+let sensitiveOption = ExerciseText.read(filter: TextFilter()) { _ in gapText + "联系 user@example.com" }
+guard case .failure(.sensitive) = sensitiveOption else { fatalError("Sensitive choice escaped") }
 for question in [expectedOptions, expectedOptions + "\nE. 戊\nF. 己"] {
     let reading = try ExerciseText.read(filter: TextFilter()) { _ in question + "\nA\nB\nC\nD" }.get()
     precondition(!reading.partial && reading.question == question)
