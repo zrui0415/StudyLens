@@ -19,10 +19,72 @@ func mock(_ answer: String, finish: String = "stop") throws -> String {
 }
 let extracted = try ExerciseText.extract("12:12\n学习通\n\(example)\n下一题\n无关文字")
 precondition(extracted.contains("木星") && !extracted.contains("无关") && !extracted.contains("学习通"))
-for exercise in ["判断题 天空是蓝色的。", "水的化学式是____。", "下列说法正确的是？\nA. 甲\nB. 乙", "多选题\n字母有哪些？\nA. 文\nB. M\nC. K"] {
+for (exercise, expected) in [
+    ("判断题 天空是蓝色的。", "天空是蓝色的。"),
+    ("水的化学式是____。", "水的化学式是____。"),
+    ("下列说法正确的是？\nA. 甲\nB. 乙", "下列说法正确的是？\nA. 甲\nB. 乙"),
+    ("多选题\n字母有哪些？\nA. 文\nB. M\nC. K", "字母有哪些？\nA. 文\nB. M\nC. K")
+] {
     let result = try ExerciseText.extract(exercise)
-    precondition(result == exercise)
+    precondition(result == expected, "Unexpected exercise output: \(result)")
 }
+// Synthetic layout regression. No personal data or captured frames are checked in.
+let sampleOCR = """
+12:34
+0Il 5GA 88
+L 12'34"
+示例甲（0000000000）
+2/60
+答题卡
+2020
+2023
+单选题
+（共50题，50.0分）
+F 标记
+2.（1.0分）
+关于地球和月球的关系，
+下列哪项说法正确？（）
+示例乙
+00000000
+A 地球是月球的
+卫星
+B
+月球围绕地
+球公转
+C 月球是一颗恒星
+106
+12
+303
+D
+两者质量相同
+示例甲
+0000000000
+示例甲
+"""
+let cleanQuestion = """
+关于地球和月球的关系，下列哪项说法正确？（）
+A. 地球是月球的卫星
+B. 月球围绕地球公转
+C. 月球是一颗恒星
+D. 两者质量相同
+"""
+let clean = try ExerciseText.extract(sampleOCR)
+precondition(clean == cleanQuestion, "Unexpected layout: \(clean)")
+let customRules = TextFilter(blocked: "示例水印\nABC.2\n[单位]")
+let masked = try ExerciseText.extract(sampleOCR.replacingOccurrences(of: "地球的", with: "地示例 水印球的abc.2[单位]"), filter: customRules)
+precondition(masked == cleanQuestion, "Custom literal masking failed")
+let numbers = try ExerciseText.extract("单选题\nF 标记\n2.(1.0分)\n多少米？\nA\n20\nB\n204\nC\n207\nD\n2024\n下一题")
+precondition(numbers == "多少米？\nA. 20\nB. 204\nC. 207\nD. 2024", "Numeric choices were lost")
+let bodyCheck = try AnswerService.request(settings: AISettings(), key: "fixture-token", question: clean)
+let packet = try JSONSerialization.jsonObject(with: bodyCheck.httpBody!) as! [String: Any]
+let messages = packet["messages"] as! [[String: String]]
+precondition(messages.last?["content"] == cleanQuestion)
+rejects { try ExerciseText.extract("单选题\n（共50题，50.0分）\nF 标记") }
+rejects { try ExerciseText.extract("单选题\n下面哪个正确？\nA. 第一项\nC. 第三项") }
+rejects { try ExerciseText.extract("单选题\n下面哪个正确？\nA. 第一项\nB") }
+let region = TextFilter(top: 20, bottom: 10, left: 5, right: 5).region
+precondition(region == CGRect(x: 0.05, y: 0.1, width: 0.9, height: 0.7))
+print("Layout, watermark, region and outbound message regression tests passed")
 rejects { try ExerciseText.extract("桌面\n备忘录\n照片") }
 rejects { try ExerciseText.extract("单选题\n验证码 123456") }
 rejects { try ExerciseText.extract("单选题\n API Key: example") }

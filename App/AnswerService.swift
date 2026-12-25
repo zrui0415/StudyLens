@@ -73,41 +73,6 @@ enum AnswerError: LocalizedError {
     }
 }
 
-// Keep extraction local. Never use an unfiltered full-screen fallback.
-enum ExerciseText {
-    static func extract(_ raw: String) throws -> String {
-        let rows = raw.components(separatedBy: .newlines).map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty }
-        let heading = #"^(?:第?\s*\d{1,3}\s*[.、．)）题]|[\[【(（]?(?:单项选择|多项选择|单选|多选|判断|填空|选择)题?)"#
-        let option = #"^[A-Ha-hＡ-Ｈ]\s*(?:[\.、．:：\)）]|\s|$)"#
-        let end = #"^(?:上一题|下一题|提交答案|交卷|确认提交|答案解析|参考答案|识别一次|结束共享|查看解析|返回首页|收藏本题|答题卡)"#
-        func isMatch(_ line: String, _ pattern: String) -> Bool {
-            line.range(of: pattern, options: .regularExpression) != nil
-        }
-        let marker = rows.firstIndex { isMatch($0, heading) }
-        let question = rows.firstIndex { isMatch($0, #"[？?]|_{2,}|[（(]\s*[)）]|下列|以下哪|是否正确|正确的是|错误的是"#) }
-        let choice = rows.firstIndex { isMatch($0, option) }
-        guard let first = [marker, question, choice].compactMap({ $0 }).min() else { throw AnswerError.noQuestion }
-        var start = first
-        if first == choice && first > 0 { start -= 1 }
-        if first == question && first > 0 && first != marker && rows[first].count < 12 &&
-            rows[first-1].count >= 10 && !isMatch(rows[first-1], end) { start -= 1 }
-        var lines = [String]()
-        var hasOptions = false
-        for line in rows.dropFirst(start) {
-            if isMatch(line, end) || (hasOptions && isMatch(line, heading)) { break }
-            if isMatch(line, #"^(?:\d{1,2}:\d{2}|返回$|学习通$|[0-9]+\s*/\s*[0-9]+$|剩余时间|当前进度)"#) { continue }
-            if isMatch(line, option) { hasOptions = true }
-            lines.append(line)
-        }
-        let text = lines.joined(separator: "\n")
-        guard (4...4000).contains(text.count), lines.count <= 70,
-              !isMatch(text, #"(?i)(验证码|动态口令|短信密码|api[\s_-]*key|bearer\s|sk-[a-z0-9_-]{10,}|https?://\S+\?|\b1[3-9]\d{9}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})"#)
-        else { throw AnswerError.noQuestion }
-        return text
-    }
-}
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,

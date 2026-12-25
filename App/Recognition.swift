@@ -7,7 +7,7 @@ import Vision
 // callback stack during a single synchronous Vision request, never in UI state.
 final class FrameReader: NSObject, SCStreamOutput {
     private let lock = NSLock()
-    private var request: UUID?
+    private var request: (UUID, CGRect)?
     let queue = DispatchQueue(label: "StudyLens.frame", qos: .userInitiated)
     let deliver: (UUID, String?) -> Void
 
@@ -15,13 +15,13 @@ final class FrameReader: NSObject, SCStreamOutput {
         self.deliver = deliver
     }
 
-    func arm(_ id: UUID?) {
+    func arm(_ id: UUID?, region: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) {
         lock.lock()
-        request = id
+        request = id.map { ($0, region) }
         lock.unlock()
     }
 
-    private func claim() -> UUID? {
+    private func claim() -> (UUID, CGRect)? {
         lock.lock()
         defer { lock.unlock() }
         let token = request
@@ -33,9 +33,10 @@ final class FrameReader: NSObject, SCStreamOutput {
                 of type: SCStreamOutputType) {
         guard type == .screen, CMSampleBufferIsValid(sampleBuffer), CMSampleBufferDataIsReady(sampleBuffer),
               let image = CMSampleBufferGetImageBuffer(sampleBuffer),
-              let token = claim() else { return }
+              let (token, region) = claim() else { return }
         autoreleasepool {
             let task = VNRecognizeTextRequest()
+            task.regionOfInterest = region
             task.recognitionLevel = .accurate
             task.recognitionLanguages = ["zh-Hans", "en-US"]
             task.usesLanguageCorrection = true

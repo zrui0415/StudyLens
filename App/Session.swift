@@ -13,6 +13,12 @@ final class Session: NSObject, ObservableObject {
     @Published private(set) var message = "等待开启共享"
     @Published private(set) var recognized = ""
     @Published private(set) var ai = AISettings.load()
+    @Published private(set) var filter = TextFilter.load()
+    var sendingEnabled: Bool { ai.enabled && !filter.previewOnly }
+    func applyFilter(_ value: TextFilter) {
+        value.save()
+        filter = value
+    }
     @Published private(set) var lastIssue = ""
     @Published private(set) var submitted = ""
     private var pendingAI: Task<Void, Never>?
@@ -113,7 +119,7 @@ final class Session: NSObject, ObservableObject {
         submitted = ""
         phase = .reading
         publish("…", "正在识别")
-        output.arm(id)
+        output.arm(id, region: filter.region)
         timeout = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
             guard let self, self.token == id else { return }
@@ -131,19 +137,25 @@ final class Session: NSObject, ObservableObject {
         phase = .ready
         guard let text = result else { flash("!", "文字识别失败"); return }
         guard !text.isEmpty else { flash("0", "未读到可用文字"); return }
-        recognized = text
-        if ai.enabled {
-            solve(text, id: id)
+        do {
+            recognized = try ExerciseText.extract(text, filter: filter)
+        } catch {
+            report(error)
+            return
+        }
+        if sendingEnabled {
+            solve(recognized, id: id)
+        } else if filter.previewOnly {
+            flash("✓", "已筛选，未发送。请在拾题查看")
         } else if Practice.matches(text) {
             flash("B", "内置样题匹配成功")
         } else {
-            flash("✓", "已读到 \(text.count) 个字符，可在拾题内核对")
+            flash("✓", "已筛选 \(recognized.count) 个字符，可在拾题内核对")
         }
     }
 
-    private func solve(_ raw: String, id: UUID) {
+    private func solve(_ question: String, id: UUID) {
         do {
-            let question = try ExerciseText.extract(raw)
             let request = try ai.makeRequest(question)
             submitted = question
             token = id

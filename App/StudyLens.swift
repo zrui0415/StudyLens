@@ -27,6 +27,7 @@ struct Dashboard: View {
     @State private var sample = false
     @State private var guide = false
     @State private var editingAI = false
+    @State private var editingFilter = false
     @Environment(\.scenePhase) private var scene
 
     var body: some View {
@@ -35,7 +36,7 @@ struct Dashboard: View {
                 HStack {
                     Label("拾题", systemImage: "text.viewfinder").font(.largeTitle.bold())
                     Spacer()
-                    Label(session.ai.enabled ? "AI 答题" : "本机识别", systemImage: session.ai.enabled ? "sparkles" : "iphone")
+                    Label(session.filter.previewOnly ? "仅预览" : session.sendingEnabled ? "AI 答题" : "本机识别", systemImage: session.sendingEnabled ? "sparkles" : "iphone")
                         .font(.caption.bold()).foregroundStyle(lagoon)
                 }
                 VStack(alignment: .leading, spacing: 18) {
@@ -63,9 +64,22 @@ struct Dashboard: View {
                 .padding(22).foregroundStyle(.white)
                 .background(LinearGradient(colors: [ink, lagoon], startPoint: .topLeading, endPoint: .bottomTrailing),
                             in: RoundedRectangle(cornerRadius: 26))
-                Text("共享期间系统持续采集全屏，约 10 分钟后请求停止。触发时在本机识别一帧，图片不保存、不上传。" + (session.ai.enabled ? "筛选后的文字会发送给 \(session.ai.displayName)，请留意同屏通知。" : "当前不发送文字。"))
+                Text("共享期间系统持续采集全屏，约 10 分钟后请求停止。只识别选定区域，图片不保存、不上传。" + (session.sendingEnabled ? "筛选后的文字会发送给 \(session.ai.displayName)，请留意同屏通知。" : "当前不发送文字。"))
                     .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
                 Panel {
+                    Button { editingFilter = true } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "viewfinder").foregroundStyle(lagoon)
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("题目筛选").font(.headline)
+                                Text("识别区域 · 屏蔽词 \(session.filter.terms.count) 条" + (session.filter.previewOnly ? " · 仅预览" : ""))
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(session.phase != .idle)
+                    Divider()
                     Button { editingAI = true } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "sparkles").foregroundStyle(lagoon)
@@ -79,7 +93,7 @@ struct Dashboard: View {
                         }.contentShape(Rectangle())
                     }.buttonStyle(.plain).disabled(session.phase != .idle)
                     if session.phase != .idle {
-                        Text("结束共享后可修改接口和密钥。").font(.footnote).foregroundStyle(.secondary)
+                        Text("结束共享后可修改筛选条件和接口。").font(.footnote).foregroundStyle(.secondary)
                     }
                     if !session.lastIssue.isEmpty {
                         Text(session.lastIssue).font(.subheadline).foregroundStyle(.red)
@@ -125,19 +139,14 @@ struct Dashboard: View {
                     }.tint(lagoon)
                 }
                 Panel {
-                    Label("本次识别", systemImage: "text.alignleft").font(.headline)
+                    Label(session.submitted.isEmpty ? "题目预览 · 未发送" : "发给 AI 的文字", systemImage: "text.alignleft").font(.headline)
                     if session.recognized.isEmpty {
-                        Text("触发后可在这里核对原文。下次识别或结束共享时清空。")
+                        Text("这里只显示筛选后的题干和选项。下次识别或结束共享时清空。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else {
-                        if !session.submitted.isEmpty {
-                            DisclosureGroup("发给 AI 的文字") {
-                                Text(session.submitted).font(.subheadline).privacySensitive()
-                                    .blur(radius: scene == .active ? 0 : 18)
-                            }.tint(lagoon)
-                            Divider()
-                        }
-                        Text(session.recognized).font(.body).textSelection(.disabled)
+                        Text(session.submitted.isEmpty ? session.recognized : session.submitted)
+                            .font(.body).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.disabled)
                             .privacySensitive().blur(radius: scene == .active ? 0 : 18)
                     }
                 }
@@ -148,6 +157,9 @@ struct Dashboard: View {
         .fullScreenCover(isPresented: $sample) { SamplePage(session: session) }
         .sheet(isPresented: $editingAI) {
             AIOptions(settings: session.ai) { session.applySettings($0) }
+        }
+        .sheet(isPresented: $editingFilter) {
+            FilterOptions(draft: session.filter) { session.applyFilter($0) }
         }
         .task { await session.prepare() }
         .onChange(of: scene) { _, phase in
@@ -187,7 +199,7 @@ private struct SamplePage: View {
                             .font(.headline).frame(maxWidth: .infinity).padding(12)
                     }.buttonStyle(.borderedProminent).disabled(session.phase != .ready)
                     Text(session.message.isEmpty ? session.symbol : session.message).font(.headline)
-                    Text(session.ai.enabled ? "由 \(session.ai.displayName) 回答" : "本地样题 · 预设答案")
+                    Text(session.filter.previewOnly ? "仅预览" : session.sendingEnabled ? "由 \(session.ai.displayName) 回答" : "本地样题 · 预设答案")
                         .font(.footnote).foregroundStyle(.secondary)
                     Button("结束共享", role: .destructive) { Task { await session.stop() } }
                 } else {
