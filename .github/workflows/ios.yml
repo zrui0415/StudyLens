@@ -1,0 +1,31 @@
+name: Build StudyLens
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: 'Main app bundle ID matching your profile'
+        type: string
+        default: org.example.StudyLens
+        required: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install project generator
+        run: command -v xcodegen || brew install xcodegen
+      - name: Check and build
+        env:
+          LENS_ID: ${{ inputs.bundle_id }}
+        run: bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyLens-unsigned
+          path: build/StudyLens-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 5

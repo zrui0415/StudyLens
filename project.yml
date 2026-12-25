@@ -1,0 +1,40 @@
+name: StudyLens
+options:
+  deploymentTarget:
+    iOS: "27.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+    TARGETED_DEVICE_FAMILY: "1"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "0.1.0"
+    LENS_ID: org.example.StudyLens
+    GENERATE_INFOPLIST_FILE: NO
+targets:
+  StudyLens:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LENS_ID)
+        INFOPLIST_FILE: Config/App.plist
+    dependencies:
+      - target: LensIsland
+        embed: true
+  LensIsland:
+    type: app-extension
+    platform: iOS
+    sources: [Island, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(LENS_ID).island
+        INFOPLIST_FILE: Config/Island.plist
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+schemes:
+  StudyLens:
+    build:
+      targets:
+        StudyLens: all

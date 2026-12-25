@@ -1,0 +1,10 @@
+*.p12
+*.mobileprovision
+*.cer
+*.p8
+*.ipa
+*.xcuserstate
+xcuserdata/
+.DS_Store
+build/
+*.xcodeproj/
