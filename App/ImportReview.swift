@@ -60,6 +60,8 @@ struct ReviewHome: View {
     @State private var progress: Activity<ReviewProgressAttributes>?
     @AppStorage("backgroundReviewEnabled") private var backgroundReviewEnabled = false
     @State private var askBackgroundPermission = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var persistentActive = false
     @State private var busy = false
     @State private var job: Task<Void, Never>?
     @State private var generation = UUID()
@@ -117,12 +119,13 @@ struct ReviewHome: View {
                             .padding(8)
                         Button("恢复默认字号") { feedbackFontSize = 9 }
                     }
+                    Text(persistentActive ? "常驻状态：已开启" : "常驻状态：未开启").font(.caption)
                     Button("开启常驻灵动岛") {
-                        do { try PersistentStudyActivity.start(); issue = "常驻灵动岛已开启。之后快捷指令只更新现有活动。" }
+                        do { try PersistentStudyActivity.start(); persistentActive = PersistentStudyActivity.current != nil; issue = "常驻灵动岛已开启。之后快捷指令只更新现有活动。" }
                         catch { issue = error.localizedDescription }
                     }
                     Button("关闭自学反馈") { Task { await PersistentStudyActivity.clear() } }
-                    Button("结束常驻灵动岛") { Task { await PersistentStudyActivity.stop() } }
+                    Button("结束常驻灵动岛") { Task { await PersistentStudyActivity.stop(); persistentActive = false } }
                     Button("AI 设置") { showSettings = true }.disabled(busy)
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
@@ -143,7 +146,10 @@ struct ReviewHome: View {
                 Button("允许主动提交") { backgroundReviewEnabled = true }
                 Button("取消", role: .cancel) { backgroundReviewEnabled = false }
             } message: { Text("每次主动运行指定快捷指令时，会将本地筛选的文字发送给所选 AI 服务，可能产生费用。请确保内容与场景允许外部辅助。只有你本人可以开启或关闭。") }
-            .onAppear { makePreview() }
+            .onAppear { makePreview(); persistentActive = PersistentStudyActivity.current != nil }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { persistentActive = PersistentStudyActivity.current != nil }
+            }
             .onChange(of: inbox.text) { _, _ in makePreview() }
             .onChange(of: inbox.importID) { _, _ in makePreview() }
             .onChange(of: blocked) { _, _ in makePreview() }

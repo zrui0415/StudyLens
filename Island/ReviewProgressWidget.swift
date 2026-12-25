@@ -15,7 +15,7 @@ struct ReviewProgressWidget: Widget {
             return answer.count > limit ? "•••" : answer
         }
         switch state.stage {
-        case .idle: return "•"
+        case .idle: return ""
         case .processing: return "…"
         case .finished: return "✓"
         case .failed: return "?"
@@ -37,7 +37,7 @@ struct ReviewProgressWidget: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.trailing) {
-                    if context.state.answer == nil {
+                    if context.state.answer == nil && context.state.stage != .idle {
                         Text(compact(context.state, stale: context.isStale, limit: 5)).font(.headline)
                     }
                 }
@@ -48,7 +48,7 @@ struct ReviewProgressWidget: Widget {
                             .lineLimit(6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .privacySensitive()
-                    } else {
+                    } else if context.state.stage != .idle || context.isStale {
                         Text(context.isStale ? "反馈已过期" : context.state.label)
                             .font(.headline).lineLimit(3).minimumScaleFactor(0.65)
                     }
@@ -56,13 +56,17 @@ struct ReviewProgressWidget: Widget {
             } compactLeading: {
                 EmptyView()
             } compactTrailing: {
-                Text(compact(context.state, stale: context.isStale, limit: 5))
-                    .font(.headline.monospacedDigit()).lineLimit(1)
-                    .minimumScaleFactor(0.65).privacySensitive()
+                if context.state.stage != .idle || context.isStale {
+                    Text(compact(context.state, stale: context.isStale, limit: 5))
+                        .font(.headline.monospacedDigit()).lineLimit(1)
+                        .minimumScaleFactor(0.65).privacySensitive()
+                }
             } minimal: {
-                Text(compact(context.state, stale: context.isStale, limit: 3))
-                    .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.6)
-                    .foregroundStyle(.primary).privacySensitive()
+                if context.state.stage != .idle || context.isStale {
+                    Text(compact(context.state, stale: context.isStale, limit: 3))
+                        .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                        .foregroundStyle(.primary).privacySensitive()
+                }
             }
         }
     }
