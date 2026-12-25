@@ -43,7 +43,7 @@ struct AISettings: Codable, Equatable {
 }
 
 enum AnswerError: LocalizedError {
-    case address, model, key, noQuestion, invalid, uncertain, truncated, timeout, connection
+    case address, model, key, invalid, uncertain, truncated, timeout, connection
     case status(Int), storage(Int32)
 
     var errorDescription: String? {
@@ -51,7 +51,6 @@ enum AnswerError: LocalizedError {
         case .address: return "请填入 HTTPS 地址，不带账号、密钥、查询参数或片段。"
         case .model: return "请填写有效的模型 ID。"
         case .key: return "请填写该接口的 API Key。"
-        case .noQuestion: return "没有找到完整的练习题，请将一道题的题干和选项放在同一屏。"
         case .invalid: return "返回格式不符合要求，请检查模型或接口。"
         case .uncertain: return "无法确定答案，请检查题目是否完整。"
         case .truncated: return "模型回复不完整，请换用短答模型。"

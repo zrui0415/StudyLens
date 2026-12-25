@@ -86,6 +86,49 @@ rejects { try ExerciseText.extract("单选题\n下面哪个正确？\nA. 第一�
 let region = TextFilter(top: 20, bottom: 10, left: 5, right: 5).region
 precondition(region == CGRect(x: 0.05, y: 0.1, width: 0.9, height: 0.7))
 print("Layout, watermark, region and outbound message regression tests passed")
+
+let expectedOptions = "请选择正确的选项？\nA. 甲\nB. 乙\nC. 丙\nD. 丁"
+for variant in [
+    "A甲\nB乙\nC丙\nD丁",
+    "Ⓐ甲 Ⓑ乙 Ⓒ丙 Ⓓ丁",
+    "（A）甲（B）乙（C）丙（D）丁",
+    "Ａ．甲 Ｂ．乙 Ｃ．丙 Ｄ．丁",
+    "A. 甲 B. 乙 C. 丙 D. 丁",
+    "A\nA. 甲\nB\n乙\nC. 丙\nD丁"
+] {
+    let parsed = try ExerciseText.extract("单选题\n请选择正确的选项？\n" + variant)
+    precondition(parsed == expectedOptions, "Choice variant mismatch: \(parsed)")
+}
+func failure(_ raw: String, _ expected: FilterIssue, filter: TextFilter = TextFilter(), passes: Int = 2) {
+    var calls = 0
+    let outcome = ExerciseText.read(filter: filter) { _ in calls += 1; return raw }
+    guard case .failure(let issue) = outcome else { fatalError("Partial or private content escaped") }
+    precondition(issue == expected && calls == passes, "Unexpected issue \(issue) with \(calls) attempts")
+}
+failure("单选题\n请选择正确的选项？\nA. 甲\nC. 丙", .gap("B","C"))
+failure("单选题\n请选择正确的选项？\nA. 甲\nB.", .blank("B"))
+failure("单选题\n请选择正确的选项？", .missingOptions)
+failure("现在没有题目", .noStem)
+failure(" ", .empty)
+failure("判断题\n验证码 123456 是否正确？", .sensitive, passes: 1)
+failure(expectedOptions, .masked, filter: TextFilter(blocked: "B."), passes: 1)
+let maskedChoices = TextFilter(blocked: "甲")
+failure(expectedOptions, .masked, filter: maskedChoices, passes: 1)
+var seen = [Bool]()
+let recovered = ExerciseText.read(filter: TextFilter()) { correct in
+    seen.append(correct)
+    return correct ? "单选题\n请选择正确的选项？\nA. 甲\nC. 丙" : expectedOptions
+}
+let recoveredText = try recovered.get().question
+precondition(recoveredText == expectedOptions && seen == [true, false])
+seen = []
+let firstRead = ExerciseText.read(filter: TextFilter()) { correct in
+    seen.append(correct)
+    return sampleOCR
+}
+let firstText = try firstRead.get().question
+precondition(firstText == cleanQuestion && seen == [true])
+print("Choice layout, specific diagnostics, privacy stops and same-frame retry tests passed")
 rejects { try ExerciseText.extract("桌面\n备忘录\n照片") }
 rejects { try ExerciseText.extract("单选题\n验证码 123456") }
 rejects { try ExerciseText.extract("单选题\n API Key: example") }

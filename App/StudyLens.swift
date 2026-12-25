@@ -95,7 +95,7 @@ struct Dashboard: View {
                     if session.phase != .idle {
                         Text("结束共享后可修改筛选条件和接口。").font(.footnote).foregroundStyle(.secondary)
                     }
-                    if !session.lastIssue.isEmpty {
+                    if !session.lastIssue.isEmpty && !session.recognized.isEmpty {
                         Text(session.lastIssue).font(.subheadline).foregroundStyle(.red)
                     }
                 }
@@ -140,7 +140,12 @@ struct Dashboard: View {
                 }
                 Panel {
                     Label(session.submitted.isEmpty ? "题目预览 · 未发送" : "发给 AI 的文字", systemImage: "text.alignleft").font(.headline)
-                    if session.recognized.isEmpty {
+                    if session.recognized.isEmpty && !session.lastIssue.isEmpty {
+                        Label(session.lastIssue, systemImage: "exclamationmark.circle")
+                            .font(.subheadline).foregroundStyle(Color(red: 0.58, green: 0.29, blue: 0.04))
+                        Text("当前裁去顶部 \(session.filter.top)%、底部 \(session.filter.bottom)%、左侧 \(session.filter.left)%、右侧 \(session.filter.right)% · 屏蔽词 \(session.filter.terms.count) 条")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if session.recognized.isEmpty {
                         Text("这里只显示筛选后的题干和选项。下次识别或结束共享时清空。")
                             .font(.subheadline).foregroundStyle(.secondary)
                     } else {

@@ -119,35 +119,35 @@ final class Session: NSObject, ObservableObject {
         submitted = ""
         phase = .reading
         publish("…", "正在识别")
-        output.arm(id, region: filter.region)
+        output.arm(id, filter: filter)
         timeout = Task { [weak self] in
             do { try await Task.sleep(nanoseconds: 8_000_000_000) } catch { return }
             guard let self, self.token == id else { return }
             self.output?.arm(nil)
             self.token = nil
             self.phase = .ready
-            self.flash("?", "未及时取得结果，请检查共享状态并重试")
+            self.report(FilterIssue.timeout)
         }
     }
 
-    private func finish(_ id: UUID, _ result: String?) {
+    private func finish(_ id: UUID, _ result: Result<Reading, FilterIssue>) {
         guard phase == .reading, token == id else { return }
         timeout?.cancel()
         token = nil
         phase = .ready
-        guard let text = result else { flash("!", "文字识别失败"); return }
-        guard !text.isEmpty else { flash("0", "未读到可用文字"); return }
-        do {
-            recognized = try ExerciseText.extract(text, filter: filter)
-        } catch {
-            report(error)
+        let reading: Reading
+        switch result {
+        case .success(let value): reading = value
+        case .failure(let issue):
+            report(issue)
             return
         }
+        recognized = reading.question
         if sendingEnabled {
             solve(recognized, id: id)
         } else if filter.previewOnly {
             flash("✓", "已筛选，未发送。请在拾题查看")
-        } else if Practice.matches(text) {
+        } else if reading.sample {
             flash("B", "内置样题匹配成功")
         } else {
             flash("✓", "已筛选 \(recognized.count) 个字符，可在拾题内核对")

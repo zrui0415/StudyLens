@@ -8,21 +8,28 @@ import Vision
 // callback stack during a single synchronous Vision request, never in UI state.
 final class FrameReader: NSObject, SCStreamOutput {
     private let lock = NSLock()
-    private var request: (UUID, CGRect)?
+    private var request: (UUID, TextFilter)?
+    private var active: UUID?
     let queue = DispatchQueue(label: "StudyLens.frame", qos: .userInitiated)
-    let deliver: (UUID, String?) -> Void
+    let deliver: (UUID, Result<Reading, FilterIssue>) -> Void
 
-    init(deliver: @escaping (UUID, String?) -> Void) {
+    init(deliver: @escaping (UUID, Result<Reading, FilterIssue>) -> Void) {
         self.deliver = deliver
     }
 
-    func arm(_ id: UUID?, region: CGRect = CGRect(x: 0, y: 0, width: 1, height: 1)) {
+    func arm(_ id: UUID?, filter: TextFilter = TextFilter()) {
         lock.lock()
-        request = id.map { ($0, region) }
+        active = id
+        request = id.map { ($0, filter) }
         lock.unlock()
     }
 
-    private func claim() -> (UUID, CGRect)? {
+    private func current(_ token: UUID) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return active == token
+    }
+    private func claim() -> (UUID, TextFilter)? {
         lock.lock()
         defer { lock.unlock() }
         let token = request
@@ -34,21 +41,21 @@ final class FrameReader: NSObject, SCStreamOutput {
                 of type: SCStreamOutputType) {
         guard type == .screen, CMSampleBufferIsValid(sampleBuffer), CMSampleBufferDataIsReady(sampleBuffer),
               let image = CMSampleBufferGetImageBuffer(sampleBuffer),
-              let (token, region) = claim() else { return }
+              let (token, filter) = claim() else { return }
         autoreleasepool {
-            let task = VNRecognizeTextRequest()
-            task.regionOfInterest = region
-            task.recognitionLevel = .accurate
-            task.recognitionLanguages = ["zh-Hans", "en-US"]
-            task.usesLanguageCorrection = true
-            do {
+            let result = ExerciseText.read(filter: filter) { correction in
+                guard current(token) else { throw CancellationError() }
+                let task = VNRecognizeTextRequest()
+                task.regionOfInterest = filter.region
+                task.recognitionLevel = .accurate
+                task.recognitionLanguages = ["zh-Hans", "en-US"]
+                task.usesLanguageCorrection = correction
                 let handler = VNImageRequestHandler(cvPixelBuffer: image, orientation: .up, options: [:])
                 try handler.perform([task])
                 let lines = (task.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-                deliver(token, lines.joined(separator: "\n"))
-            } catch {
-                deliver(token, nil)
+                return lines.joined(separator: "\n")
             }
+            if current(token) { deliver(token, result) }
         }
     }
 }

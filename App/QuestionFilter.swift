@@ -31,12 +31,42 @@ struct TextFilter: Codable, Equatable {
     }
 }
 
+enum FilterIssue: LocalizedError, Equatable {
+    case vision, empty, tooLarge, noStem, missingOptions, gap(String, String), blank(String)
+    case sensitive, masked, timeout
+    var canRetry: Bool {
+        switch self {
+        case .empty, .noStem, .missingOptions, .gap, .blank, .vision: return true
+        default: return false
+        }
+    }
+    var errorDescription: String? {
+        switch self {
+        case .vision: return "文字识别失败，请等页面稳定后重试。"
+        case .empty: return "选区里没读到可用文字。请检查共享状态和识别范围。"
+        case .tooLarge: return "选区内容过多，请将范围缩小到一道题。"
+        case .noStem: return "没找到题干。请保留题号、题干开头和选项。"
+        case .missingOptions: return "没有读到至少两个完整选项。请保留左侧选项字母和底部选项。"
+        case let .gap(expected, found): return "选项顺序异常，期待 \(expected) 却读到了 \(found)。请检查左侧裁切或遮挡。"
+        case .blank(let label): return "读到了 \(label) 的标号，但没有选项正文。请让文字完整可见。"
+        case .sensitive: return "检测到疑似隐私信息，已阻止发送。请避开通知、账号或验证码。"
+        case .masked: return "屏蔽词与题目结构冲突。请检查是否屏蔽了选项字母、题号或常用文字。"
+        case .timeout: return "没有及时取得识别结果。请检查共享状态，等页面稳定后再试。"
+        }
+    }
+}
+
+struct Reading {
+    let question: String
+    let sample: Bool
+}
+
 // Filter within the OCR region. Do not fall back to raw OCR when parsing fails.
 enum ExerciseText {
     private static let typePattern = #"^[\[【(（]?(?:单项选择|多项选择|单选|多选|判断|填空|选择)题[\]】)）]?\s*[:：]?\s*"#
     private static let score = #"^(?:第\s*)?\d{1,3}\s*(?:[.、．)）题]|题[.、．]?)?\s*[（(]\s*\d+(?:[.．]\d+)?\s*分\s*[）)]\s*"#
     private static let ordinal = #"^(?:第\s*\d{1,3}\s*题|\d{1,3}\s*[.、．)）](?!\d))\s*"#
-    private static let option = #"^[A-Ha-hＡ-Ｈ](?:\s*[\.、．:：)）]\s*|\s+|$)"#
+    private static let option = #"^[A-Ha-hＡ-Ｈ](?:\s*[.、．:：)）｡。]\s*|\s+|$)"#
     private static let signal = #"[？?]|_{2,}|[（(]\s*[)）]|下列|以下哪|是否正确|正确的是|错误的是|哪一项"#
     private static let footer = #"^(?:上一题|下一题|提交答案|交卷|确认提交|答案解析|参考答案|识别一次|结束共享|查看解析|返回首页|收藏本题|答题卡|提交试卷|暂存答案|本地样题)"#
     private static let noise = #"^(?:[a-zA-Z⚑⚐]?(?:取消)?标记(?:本题)?|[（(]?共\d+题[,，、]?\d*(?:[.．]\d+)?分?[）)]?|[（(]\d+(?:[.．]\d+)?分[）)]|返回|学习通|剩余时间.*|当前进度.*|[0-9]{1,2}[:：]\d\d(?::\d\d)?|[LlI]?\d{1,3}['′’]\d{1,2}["″”]?|[01Il|]*(?:[45]G[A+]?|LTE)\d{0,3}%?|单选练习SL4702|由DeepSeek回答)$"#
@@ -57,15 +87,71 @@ enum ExerciseText {
         return previous + (last.isASCII && next.isASCII && last.isLetter && next.isLetter ? " " : "") + line
     }
 
+    // Check a masked failure locally. Only the filtered parse can be returned.
     static func extract(_ raw: String, filter: TextFilter = TextFilter()) throws -> String {
-        guard raw.count <= 24000 else { throw AnswerError.noQuestion }
+        do { return try parse(raw, filter: filter) }
+        catch let issue as FilterIssue {
+            if issue.canRetry && !filter.terms.isEmpty {
+                var control = filter
+                control.blocked = ""
+                if (try? parse(raw, filter: control)) != nil { throw FilterIssue.masked }
+            }
+            throw issue
+        }
+    }
+
+    // A second local pass can recover labels changed by language correction.
+    // Never choose a less restricted crop or return partially parsed text.
+    static func read(filter: TextFilter, recognize: (Bool) throws -> String) -> Result<Reading, FilterIssue> {
+        var initial: FilterIssue?
+        for correction in [true, false] {
+            do {
+                let raw = try recognize(correction)
+                let question = try extract(raw, filter: filter)
+                return .success(Reading(question: question, sample: Practice.matches(raw)))
+            } catch {
+                let issue = error as? FilterIssue ?? .vision
+                if !issue.canRetry { return .failure(issue) }
+                if initial == nil || initial == .vision || initial == .empty { initial = issue }
+            }
+        }
+        return .failure(initial ?? .vision)
+    }
+
+    private static func expandChoices(_ input: [String]) -> [String] {
+        // Normalize labels, not the whole question (math and units can be case-sensitive).
+        let circled = "ⒶⒷⒸⒹⒺⒻⒼⒽ"
+        let letters = Array("ABCDEFGH")
+        let wrapped = #"[（(【\[]\s*([A-Ha-hＡ-Ｈ])\s*[）)】\]]"#
+        let split = #"[ \t　]+(?=[A-Ha-hＡ-Ｈ]\s*[.、．:：)）｡。])"#
+        let packed = #"^([A-HＡ-Ｈ])(?=[\p{Han}0-9])"#
+        let expanded = input.flatMap { source -> [String] in
+            var line = source
+            for (i, label) in circled.enumerated() where line.contains(label) {
+                line = line.replacingOccurrences(of: String(label), with: " \(letters[i]). ")
+            }
+            if matches(trim(line), #"^[（(【\[]\s*[A-Ha-hＡ-Ｈ]\s*[）)】\]]"#) ||
+                (matches(line, #"[（(【\[]A[）)】\]]"#) && matches(line, #"[（(【\[]B[）)】\]]"#)) {
+                line = line.replacingOccurrences(of: wrapped, with: " $1. ", options: .regularExpression)
+            }
+            return trim(line).replacingOccurrences(of: split, with: "\n", options: .regularExpression)
+                .components(separatedBy: "\n").map(trim).filter { !$0.isEmpty }
+        }
+        let hasA = expanded.contains { matches($0, #"^[AＡ](?:$|[\s.、．:：)）｡。0-9\p{Han}])"#) }
+        let hasFollowing = expanded.contains { matches($0, #"^[B-HＢ-Ｈ](?:$|[\s.、．:：)）｡。0-9\p{Han}])"#) }
+        guard hasA && hasFollowing else { return expanded }
+        return expanded.map { $0.replacingOccurrences(of: packed, with: "$1. ", options: .regularExpression) }
+    }
+
+    private static func parse(_ raw: String, filter: TextFilter) throws -> String {
+        guard raw.count <= 24000 else { throw FilterIssue.tooLarge }
         let terms = filter.terms
         let masks = terms.map { term in
             term.filter { !$0.isWhitespace }.map { NSRegularExpression.escapedPattern(for: String($0)) }
                 .joined(separator: #"\s*"#)
         }.compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
         var rows = raw.components(separatedBy: .newlines).map(trim).filter { !$0.isEmpty }
-        guard rows.count <= 400 else { throw AnswerError.noQuestion }
+        guard rows.count <= 400 else { throw FilterIssue.tooLarge }
         // Collect name/ID echoes only in memory. A separate name and long number
         // commonly appear between a question and the first choice.
         var names = Set<String>()
@@ -114,8 +200,8 @@ enum ExerciseText {
             if line.isEmpty || matches(line, #"^\d{7,14}$"#) { continue }
             clean.append(line)
         }
-        rows = clean
-        guard !rows.isEmpty else { throw AnswerError.noQuestion }
+        rows = expandChoices(clean)
+        guard !rows.isEmpty else { throw FilterIssue.empty }
         let scored = rows.firstIndex { matches($0, score) }
         let typed = rows.firstIndex { matches($0, typePattern) }
         let question = rows.firstIndex { matches($0, signal) }
@@ -133,7 +219,7 @@ enum ExerciseText {
             }
         } else if let firstA, firstA > 0 {
             start = firstA - 1
-        } else { throw AnswerError.noQuestion }
+        } else { throw FilterIssue.noStem }
 
         let choiceType = rows.prefix(start+1).suffix(5).contains {
             matches($0, #"^[\[【（(]?(?:单项选择|多项选择|单选|多选|选择)题"#)
@@ -157,7 +243,15 @@ enum ExerciseText {
             }
             if matches(line, option), let c = line.first,
                let at = letters.firstIndex(of: Character(String(c).folding(options: .widthInsensitive, locale: nil).uppercased())) {
-                guard at == options.count, !stem.isEmpty else { throw AnswerError.noQuestion }
+                guard !stem.isEmpty else { throw FilterIssue.noStem }
+                guard options.count < letters.count else { throw FilterIssue.tooLarge }
+                if at == options.count - 1, options.last == "", !strip(line, option).isEmpty {
+                    options[at] = strip(line, option)
+                    continue
+                }
+                guard at == options.count else {
+                    throw FilterIssue.gap(String(letters[options.count]), String(letters[at]))
+                }
                 options.append(strip(line, option))
             } else if options.isEmpty {
                 stem = glue(stem, line)
@@ -166,15 +260,17 @@ enum ExerciseText {
                 options[last] = glue(options[last], line)
             }
         }
-        guard !stem.isEmpty, stem.contains(where: { $0.isLetter || $0.isNumber }),
-              (options.isEmpty && !choiceType || options.count >= 2),
-              options.allSatisfy({ !$0.isEmpty }) else { throw AnswerError.noQuestion }
+        guard !stem.isEmpty, stem.contains(where: { $0.isLetter || $0.isNumber }) else { throw FilterIssue.noStem }
+        if let at = options.firstIndex(of: "") { throw FilterIssue.blank(String(letters[at])) }
+        guard options.isEmpty && !choiceType || options.count >= 2 else { throw FilterIssue.missingOptions }
         let rendered = [stem] + options.enumerated().map { "\(letters[$0.offset]). \($0.element)" }
         let text = rendered.joined(separator: "\n")
         let squashed = text.filter { !$0.isWhitespace }
-        guard (4...4000).contains(text.count), !matches(text, sensitive), !matches(squashed, sensitive),
-              !terms.contains(where: { squashed.localizedCaseInsensitiveContains($0.filter { !$0.isWhitespace }) })
-        else { throw AnswerError.noQuestion }
+        guard text.count >= 4 else { throw FilterIssue.noStem }
+        guard text.count <= 4000 else { throw FilterIssue.tooLarge }
+        guard !matches(text, sensitive), !matches(squashed, sensitive) else { throw FilterIssue.sensitive }
+        guard !terms.contains(where: { squashed.localizedCaseInsensitiveContains($0.filter { !$0.isWhitespace }) })
+        else { throw FilterIssue.masked }
         return text
     }
 }
