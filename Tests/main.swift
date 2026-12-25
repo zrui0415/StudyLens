@@ -286,3 +286,13 @@ for value in ["✖️", "×", "错误。", "false"] { precondition(TextReview.vi
 precondition(TextReview.visibleFeedback("无法确定", kind: .judgment) == "?")
 precondition(TextReview.visibleFeedback("正确或错误均有可能", kind: .judgment) == "?")
 print("Judgment result symbol and uncertainty tests passed")
+
+let paired = #"""
+{"points":[{"full":"热量从温度高处流向温度低处","brief":"热量高温到低温"},{"full":"导热速度与材料导热系数有关","brief":"材料导热系数"},{"full":"物体达到热平衡后温度相同","brief":"热平衡同温"}]}
+"""#
+let twoViews = try TextReview.studyAnswer(paired, font: 9)
+precondition(twoViews.summary == "热量高温到低温；材料导热系数；热平衡同温")
+precondition(twoViews.full.contains("物体达到热平衡后温度相同"))
+let tooLong = try TextReview.studyAnswer(String(repeating: "长", count: 300), font: 9)
+precondition(tooLong.full.count == 300 && tooLong.summary == "完整要点较多，点开查看全文")
+print("Full response and complete point summary tests passed")

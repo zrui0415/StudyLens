@@ -68,6 +68,7 @@ struct ReviewProgressWidget: Widget {
                         .foregroundStyle(.primary).privacySensitive()
                 }
             }
+            .widgetURL(URL(string: "studylensreview://latest"))
         }
     }
 }

@@ -55,6 +55,8 @@ struct ReviewHome: View {
     @State private var explanation = ""
     @State private var issue = ""
     @State private var showSettings = false
+    @State private var showLatest = false
+    @State private var latestFull = ""
     @AppStorage("reviewProgressEnabled") private var showProgress = false
     @AppStorage("feedbackFontSize") private var feedbackFontSize = 9.0
     @State private var progress: Activity<ReviewProgressAttributes>?
@@ -70,6 +72,13 @@ struct ReviewHome: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button {
+                        showCompleteAnswer()
+                    } label: {
+                        Label("查看最近完整答案", systemImage: "doc.text")
+                    }
+                } footer: { Text("仅保留最近一次生成的完整答复，不保存原始题目或历史。可手动清空。") }
                 Section {
                     Text("无需屏幕共享。导入你有许可的文字后，在本机检查题目。请在课后或允许使用 AI 的自学场景中使用。")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -142,6 +151,28 @@ struct ReviewHome: View {
                 if settings != value { backgroundReviewEnabled = false }
                 settings = value
             } }
+            .sheet(isPresented: $showLatest) {
+                NavigationStack {
+                    ScrollView {
+                        Text(latestFull.isEmpty ? "暂无完整答复" : latestFull)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled).padding().privacySensitive()
+                    }
+                    .navigationTitle("最近完整答案")
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("清空", role: .destructive) {
+                                do { try LatestReviewStore.clear(); latestFull = "" }
+                                catch { issue = error.localizedDescription }
+                            }
+                        }
+                        ToolbarItem(placement: .confirmationAction) { Button("完成") { showLatest = false } }
+                    }
+                }
+            }
+            .onOpenURL { url in
+                if url.scheme == "studylensreview" && url.host == "latest" { showCompleteAnswer() }
+            }
             .confirmationDialog("允许快捷指令提交自学文本？", isPresented: $askBackgroundPermission, titleVisibility: .visible) {
                 Button("允许主动提交") { backgroundReviewEnabled = true }
                 Button("取消", role: .cancel) { backgroundReviewEnabled = false }
@@ -155,6 +186,11 @@ struct ReviewHome: View {
             .onChange(of: blocked) { _, _ in makePreview() }
             .onChange(of: feedbackFontSize) { _, value in Task { await PersistentStudyActivity.applyFontSize(value) } }
         }
+    }
+
+    private func showCompleteAnswer() {
+        do { latestFull = try LatestReviewStore.load(); showLatest = true }
+        catch { issue = error.localizedDescription }
     }
 
     private func invalidate() {
@@ -199,6 +235,7 @@ struct ReviewHome: View {
                 do {
                     let result = try await TextReview.explain(request)
                     guard !Task.isCancelled, generation == id else { return }
+                    try LatestReviewStore.save(result)
                     explanation = result
                     if let finished = progress {
                         progress = nil
