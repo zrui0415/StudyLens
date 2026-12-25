@@ -76,12 +76,9 @@ struct AIOptions: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("识别后自动答题", isOn: $draft.enabled)
-                    Picker("答案显示时长", selection: $draft.seconds) {
-                        ForEach([3, 6, 10, 15, 30], id: \.self) { s in Text("\(s) 秒").tag(s) }
-                    }
+                    Toggle("允许手动提交复习解析", isOn: $draft.enabled)
                 } footer: {
-                    Text("开启并保存后，每次识别会将筛选出的文字发给下方服务，可能包含同屏内容。不会上传图片。答案会出现在灵动岛和锁屏实时活动中。")
+                    Text("启用后，只有在首页预览并手动确认发送才会请求 AI。不会后台读取或自动提交文字。")
                 }
                 Section("服务和模型") {
                     Picker("服务", selection: $draft.custom) {
@@ -212,7 +209,7 @@ struct AIOptions: View {
                     let answer = try await AnswerService.answer(request)
                     guard !Task.isCancelled else { return }
                     success = answer == "B"
-                    result = success ? "连接正常，样题回答正确。记得开启自动答题并保存。" : "接口已响应，但样题结果有误。请检查模型。"
+                    result = success ? "连接正常，样题回答正确。记得允许手动提交并保存。" : "接口已响应，但样题结果有误。请检查模型。"
                 } catch { if !Task.isCancelled { failure(error) } }
             }
         } catch { failure(error) }

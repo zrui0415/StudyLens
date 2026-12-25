@@ -229,3 +229,18 @@ for status in [200,302,401,402,404,429,503] {
     rejects { try AnswerService.decode(Data(), status: status) }
 }
 print("Question filters, endpoints, request isolation and response tests passed")
+
+let textReviewPreview = try TextReview.preview(AnswerService.probe, blocked: "")
+precondition(textReviewPreview.contains("1 + 1"))
+rejects { try TextReview.preview("验证码 123456\n" + AnswerService.probe, blocked: "") }
+let textReviewRequest = try TextReview.request(settings: AISettings(), key: "fixture-token", question: textReviewPreview)
+let textReviewPayload = try JSONSerialization.jsonObject(with: textReviewRequest.httpBody!) as! [String: Any]
+let textReviewMessages = textReviewPayload["messages"] as! [[String:String]]
+precondition(textReviewMessages[1]["content"] == textReviewPreview)
+precondition(textReviewMessages[0]["content"]!.contains("复习"))
+precondition(textReviewPayload["response_format"] == nil)
+let textReviewData = try JSONSerialization.data(withJSONObject: ["choices":[["message":["content":"先理解题意，再复习相关知识。"], "finish_reason":"stop"]]])
+let explanation = try TextReview.decode(textReviewData, status: 200)
+precondition(explanation.contains("复习"))
+rejects { try TextReview.decode(textReviewData, status: 401) }
+print("Text import preview, review request and response tests passed")

@@ -1,11 +1,11 @@
-name: Build StudyLens
+name: Build StudyLens Text
 on:
   workflow_dispatch:
     inputs:
       bundle_id:
-        description: 'Main app bundle ID matching your profile'
+        description: 'Text edition bundle ID'
         type: string
-        default: org.example.StudyLens
+        default: org.example.StudyLensText
         required: true
 permissions:
   contents: read
@@ -25,7 +25,7 @@ jobs:
         run: bash build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: StudyLens-unsigned
-          path: build/StudyLens-unsigned.ipa
+          name: StudyLensText-unsigned
+          path: build/StudyLensText-unsigned.ipa
           if-no-files-found: error
           retention-days: 5
