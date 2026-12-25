@@ -7,6 +7,7 @@ struct ReviewProgressAttributes: ActivityAttributes {
         let stage: Stage
         var answer: String? = nil
         var compactFeedback: Bool = false
+        var answerFontSize: Double? = nil
         var label: String {
             switch stage {
             case .idle: return "等待自学文本"

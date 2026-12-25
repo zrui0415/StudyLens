@@ -36,11 +36,6 @@ struct ReviewProgressWidget: Widget {
             .padding().activityBackgroundTint(.clear).foregroundStyle(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
-                    if context.state.answer == nil || context.isStale {
-                        Label("拾题", systemImage: "text.viewfinder").foregroundStyle(.mint)
-                    }
-                }
                 DynamicIslandExpandedRegion(.trailing) {
                     if context.state.answer == nil {
                         Text(compact(context.state, stale: context.isStale, limit: 5)).font(.headline)
@@ -49,7 +44,7 @@ struct ReviewProgressWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     if let answer = context.state.answer, !context.isStale {
                         Text(answer)
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: min(22, max(9, context.state.answerFontSize ?? 9)), weight: .semibold))
                             .lineLimit(6)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .privacySensitive()
@@ -59,7 +54,7 @@ struct ReviewProgressWidget: Widget {
                     }
                 }
             } compactLeading: {
-                Image(systemName: "text.viewfinder").foregroundStyle(.mint)
+                EmptyView()
             } compactTrailing: {
                 Text(compact(context.state, stale: context.isStale, limit: 5))
                     .font(.headline.monospacedDigit()).lineLimit(1)
@@ -67,7 +62,7 @@ struct ReviewProgressWidget: Widget {
             } minimal: {
                 Text(compact(context.state, stale: context.isStale, limit: 3))
                     .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.6)
-                    .foregroundStyle(.mint).privacySensitive()
+                    .foregroundStyle(.primary).privacySensitive()
             }
         }
     }

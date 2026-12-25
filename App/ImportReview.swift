@@ -56,6 +56,7 @@ struct ReviewHome: View {
     @State private var issue = ""
     @State private var showSettings = false
     @AppStorage("reviewProgressEnabled") private var showProgress = false
+    @AppStorage("feedbackFontSize") private var feedbackFontSize = 9.0
     @State private var progress: Activity<ReviewProgressAttributes>?
     @AppStorage("backgroundReviewEnabled") private var backgroundReviewEnabled = false
     @State private var askBackgroundPermission = false
@@ -107,6 +108,15 @@ struct ReviewHome: View {
                 if !issue.isEmpty { Section("提示") { Text(issue).foregroundStyle(.secondary) } }
                 Section("设置") {
                     Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("展开答案字号：\(Int(feedbackFontSize)) pt")
+                        Slider(value: $feedbackFontSize, in: 9...22, step: 1)
+                            .accessibilityLabel("展开答案字号")
+                        Text("字号预览：温度改变会影响电阻。")
+                            .font(.system(size: feedbackFontSize, weight: .semibold))
+                            .padding(8)
+                        Button("恢复默认字号") { feedbackFontSize = 9 }
+                    }
                     Button("开启常驻灵动岛") {
                         do { try PersistentStudyActivity.start(); issue = "常驻灵动岛已开启。之后快捷指令只更新现有活动。" }
                         catch { issue = error.localizedDescription }
@@ -123,7 +133,7 @@ struct ReviewHome: View {
                 } header: { Text("快捷指令自学模式") }
                 footer: { Text("默认关闭。先在本页开启常驻灵动岛。授权后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
             }
-            .navigationTitle("拾题 · 文本版")
+            .navigationTitle("拾题")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
             .sheet(isPresented: $showSettings) { AIOptions(settings: settings) { value in
                 if settings != value { backgroundReviewEnabled = false }
@@ -137,6 +147,7 @@ struct ReviewHome: View {
             .onChange(of: inbox.text) { _, _ in makePreview() }
             .onChange(of: inbox.importID) { _, _ in makePreview() }
             .onChange(of: blocked) { _, _ in makePreview() }
+            .onChange(of: feedbackFontSize) { _, value in Task { await PersistentStudyActivity.applyFontSize(value) } }
         }
     }
 

@@ -7,8 +7,8 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: 10
-    MARKETING_VERSION: "1.0.9"
+    CURRENT_PROJECT_VERSION: 11
+    MARKETING_VERSION: "1.0.10"
     LENS_ID: org.example.StudyLensText
     GENERATE_INFOPLIST_FILE: NO
 targets:
@@ -20,6 +20,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(LENS_ID)
         INFOPLIST_FILE: Config/App.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: ReviewIsland
         embed: true

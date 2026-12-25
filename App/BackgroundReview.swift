@@ -39,6 +39,15 @@ enum PersistentStudyActivity {
         await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
     }
 
+    static func applyFontSize(_ value: Double) async {
+        guard let activity = current else { return }
+        let content = activity.content
+        guard content.state.stage == .finished, content.state.answer != nil else { return }
+        var state = content.state
+        state.answerFontSize = min(22, max(9, value))
+        await activity.update(ActivityContent(state: state, staleDate: content.staleDate))
+    }
+
     static func stop() async {
         for activity in Activity<ReviewProgressAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
@@ -81,15 +90,16 @@ struct SubmitStudyText: LiveActivityIntent {
             try Task.checkCancellation()
             guard PersistentStudyActivity.current?.id == activity.id else { return .result() }
             let short = TextReview.visibleFeedback(answer, kind: kind)
+            let font = min(22, max(9, UserDefaults.standard.double(forKey: "feedbackFontSize")))
             if let seconds = kind.displaySeconds {
-                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true),
+                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true, answerFontSize: font),
                                                    staleDate: Date().addingTimeInterval(Double(seconds))))
                 try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
                 if PersistentStudyActivity.current?.id == activity.id {
                     await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
                 }
             } else {
-                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short), staleDate: nil))
+                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, answerFontSize: font), staleDate: nil))
             }
         } catch {
             if PersistentStudyActivity.current?.id == activity.id {
