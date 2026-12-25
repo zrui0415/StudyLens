@@ -1,4 +1,4 @@
-# 拾题 · 文本版 (1.0.6)
+# 拾题 · 文本版 (1.0.7)
 独立 iOS 27 App。原版不受影响。无录屏、后台采集或自动定时提交功能。
 仅用于允许使用 AI 的自学和课后复习资料。
 
@@ -14,3 +14,5 @@ AI 设置中配置接口、密钥并允许手动提交；输入自己的 API Key
 ## 构建
 使用 Xcode 27、XcodeGen，在 macOS 执行 bash build.sh；输出 build/StudyLensText-unsigned.ipa。
 主应用 org.example.StudyLensText，实时活动扩展 org.example.StudyLensText.progress；签名时保留扩展，以匹配的签名配置处理。
+
+灵动岛采用旧版扫描图标和紧凑文字样式；超过5个字符显示•••，长按展开显示完整反馈。锁屏只显示状态。显示时长规则不变。

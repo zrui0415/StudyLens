@@ -6,42 +6,62 @@ import WidgetKit
 struct ReviewWidgets: WidgetBundle {
     var body: some Widget { ReviewProgressWidget() }
 }
+
 struct ReviewProgressWidget: Widget {
+    private func compact(_ state: ReviewProgressAttributes.ContentState,
+                         stale: Bool, limit: Int) -> String {
+        if stale { return "–" }
+        if let answer = state.answer, !answer.isEmpty {
+            return answer.count > limit ? "•••" : answer
+        }
+        switch state.stage {
+        case .processing: return "…"
+        case .finished: return "✓"
+        case .failed: return "?"
+        }
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ReviewProgressAttributes.self) { context in
-            HStack(spacing: 12) {
-                Image(systemName: "book.closed").foregroundStyle(.mint)
+            HStack(spacing: 14) {
+                Image(systemName: "text.viewfinder").foregroundStyle(.mint)
                 VStack(alignment: .leading) {
                     Text("拾题 · 自学复习").font(.caption).foregroundStyle(.secondary)
                     Text(context.state.label).font(.headline)
-                    // Lock Screen displays status only; answer is in the expanded island.
                 }
                 Spacer()
                 Image(systemName: context.state.icon)
-            }.padding().activityBackgroundTint(.clear).foregroundStyle(.primary)
+            }
+            .padding().activityBackgroundTint(.clear).foregroundStyle(.primary)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label("自学复习", systemImage: "book.closed").foregroundStyle(.mint)
+                    Label("拾题", systemImage: "text.viewfinder").foregroundStyle(.mint)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    if context.state.answer == nil {
+                        Text(compact(context.state, stale: context.isStale, limit: 5)).font(.headline)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     if let answer = context.state.answer, !context.isStale {
-                        Text(answer).font(.subheadline.bold()).lineLimit(4)
-                            .minimumScaleFactor(0.75).privacySensitive()
+                        Text(answer).font(.headline).lineLimit(3)
+                            .minimumScaleFactor(0.65).privacySensitive()
                     } else {
-                        Text(context.isStale ? "反馈已过期" : context.state.label).font(.headline)
+                        Text(context.isStale ? "反馈已过期" : context.state.label)
+                            .font(.headline).lineLimit(3).minimumScaleFactor(0.65)
                     }
                 }
             } compactLeading: {
-                Image(systemName: "book.closed").foregroundStyle(.mint)
+                Image(systemName: "text.viewfinder").foregroundStyle(.mint)
             } compactTrailing: {
-                if context.state.compactFeedback, !context.isStale, let answer = context.state.answer {
-                    Text(answer).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.6).privacySensitive()
-                } else {
-                    Image(systemName: context.state.icon).foregroundStyle(.mint)
-                }
+                Text(compact(context.state, stale: context.isStale, limit: 5))
+                    .font(.headline.monospacedDigit()).lineLimit(1)
+                    .minimumScaleFactor(0.65).privacySensitive()
             } minimal: {
-                Image(systemName: "book.closed").foregroundStyle(.mint)
+                Text(compact(context.state, stale: context.isStale, limit: 3))
+                    .font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.6)
+                    .foregroundStyle(.mint).privacySensitive()
             }
         }
     }
