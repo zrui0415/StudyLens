@@ -60,7 +60,7 @@ struct SubmitStudyText: LiveActivityIntent {
             let answer = try await TextReview.explain(request)
             try Task.checkCancellation()
             // Do not leak raw input, keys or long responses into the system activity.
-            let short = TextReview.visibleFeedback(answer)
+            let short = TextReview.visibleFeedback(answer, kind: kind)
             if let seconds = kind.displaySeconds {
                 await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true),
                     staleDate: Date().addingTimeInterval(Double(seconds))))

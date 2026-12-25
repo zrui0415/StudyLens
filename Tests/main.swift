@@ -278,5 +278,11 @@ precondition(TextReview.kind(raw: judgmentRaw, question: judgmentPreview) == .ju
 precondition(ReviewQuestionKind.judgment.displaySeconds == 2)
 let judgmentRequest = try TextReview.request(settings: AISettings(), key: "fixture-token", question: judgmentPreview, kind: .judgment)
 let judgmentPayload = try JSONSerialization.jsonObject(with: judgmentRequest.httpBody!) as! [String: Any]
-precondition((judgmentPayload["messages"] as! [[String:String]])[0]["content"]!.contains("只输出正确或错误"))
+precondition((judgmentPayload["messages"] as! [[String:String]])[0]["content"]!.contains("只输出 ✔️ 或 ✖️"))
 print("Judgment question type, concise feedback and two-second policy tests passed")
+
+for value in ["✔️", "√", "正确。", "true"] { precondition(TextReview.visibleFeedback(value, kind: .judgment) == "✔️") }
+for value in ["✖️", "×", "错误。", "false"] { precondition(TextReview.visibleFeedback(value, kind: .judgment) == "✖️") }
+precondition(TextReview.visibleFeedback("无法确定", kind: .judgment) == "?")
+precondition(TextReview.visibleFeedback("正确或错误均有可能", kind: .judgment) == "?")
+print("Judgment result symbol and uncertainty tests passed")
