@@ -91,7 +91,7 @@ enum TextReview {
             // Large unexpected responses cannot safely fit in a Live Activity payload.
             return paragraph.utf8.count <= 1800 ? paragraph : "答复过长，请缩小题目范围后重试"
         }
-        let compact = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let compact = oneParagraph(value)
         return compact.count > 140 ? String(compact.prefix(139)) + "…" : compact
     }
     static func decode(_ data: Data, status: Int) throws -> String {

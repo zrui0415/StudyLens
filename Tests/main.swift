@@ -247,7 +247,8 @@ print("Text import preview, review request and response tests passed")
 
 let conciseQuestion = try TextReview.preview("简答题\n简述水的三种状态。", blocked: "")
 precondition(conciseQuestion == "简述水的三种状态。")
-precondition(textReviewMessages[0]["content"]!.contains("一到两句"))
+precondition(textReviewMessages[0]["content"]!.contains("全部必要答题点"))
+precondition(textReviewMessages[0]["content"]!.contains("不要主动换行"))
 print("Concise short-answer review and one-question filtering tests passed")
 
 precondition(TextReview.visibleFeedback("  简明复习答案  ") == "简明复习答案")
