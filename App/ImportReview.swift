@@ -56,7 +56,6 @@ struct ReviewHome: View {
     @AppStorage("studyTactileEnabled") private var tactileEnabled = false
     @AppStorage("studyTactileDuration") private var tactileDuration = 0.2
     @AppStorage("studyTactileInterval") private var tactileInterval = 0.5
-    @AppStorage("studyTactileObjectiveIsland") private var tactileObjectiveIsland = true
     @StateObject private var tactilePlayer = StudyTactilePlayer()
     @State private var tactileStatus = ""
     private var tactilePlan: StudyTactilePlan? {
@@ -183,9 +182,6 @@ struct ReviewHome: View {
                 Section("震动反馈 · 实验功能") {
                     Toggle("启用复习震动反馈", isOn: $tactileEnabled)
                     if tactileEnabled {
-                        Toggle("选择、判断题显示在灵动岛", isOn: $tactileObjectiveIsland)
-                        Text(tactileObjectiveIsland ? "客观题在灵动岛显示复习结果，然后震动。" : "客观题改在快捷指令的可见结果确认窗口显示；确认后播放震动。大题仍在灵动岛显示。")
-                            .font(.caption).foregroundStyle(.secondary)
                         Text("App 内单次震动：\(tactileDuration, specifier: "%.2f") 秒")
                         Slider(value: $tactileDuration, in: 0.05...0.8, step: 0.05)
                         Text("震动间隔：\(tactileInterval, specifier: "%.1f") 秒")

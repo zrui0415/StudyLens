@@ -334,10 +334,3 @@ precondition(!SelectedStudyReviewGuard.permits("考试详情\n答题卡\n请选�
 precondition(!SelectedStudyReviewGuard.permits("正在考试\n禁止使用AI\n选择题"))
 precondition(SelectedStudyReviewGuard.permits("考试回顾\n考试详情\n正确答案：B"))
 print("Explicitly selected review source guard tests passed")
-
-precondition(SelectedStudyReviewPresentation.showsIsland(.choice, objectivePreference: true))
-precondition(!SelectedStudyReviewPresentation.showsIsland(.choice, objectivePreference: false))
-precondition(!SelectedStudyReviewPresentation.showsIsland(.judgment, objectivePreference: false))
-precondition(SelectedStudyReviewPresentation.showsIsland(.fill, objectivePreference: false))
-precondition(SelectedStudyReviewPresentation.showsIsland(.extended, objectivePreference: false))
-print("Visible alternative presentation and extended-answer island tests passed")

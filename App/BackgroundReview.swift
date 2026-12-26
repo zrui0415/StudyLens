@@ -190,18 +190,8 @@ struct SubmitSelectedStudyReview: LiveActivityIntent {
             let interval = prefs.object(forKey: "studyTactileInterval") == nil ? 0.5 : prefs.double(forKey: "studyTactileInterval")
             let plan = StudyTactilePlan.make(answer: answer, kind: kind, question: question, duration: duration, interval: interval)
             let font = min(22, max(9, prefs.double(forKey: "feedbackFontSize")))
-            let islandPreference = prefs.object(forKey: "studyTactileObjectiveIsland") == nil || prefs.bool(forKey: "studyTactileObjectiveIsland")
-            if SelectedStudyReviewPresentation.showsIsland(kind, objectivePreference: islandPreference) {
-                // Keep a visible result on the existing Live Activity. Extended responses retain the prior text display.
-                await activity.update(ActivityContent(state: .init(stage: .finished, answer: answer, compactFeedback: kind != .extended, answerFontSize: font), staleDate: nil))
-            } else {
-                // Alternative visible review interface; never emit a concealed answer.
-                await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
-                try await requestConfirmation(actionName: .continue, dialog: IntentDialog("复习答案：\(answer)\n确认查看结果并播放震动反馈。"))
-                try Task.checkCancellation()
-                guard prefs.bool(forKey: "backgroundReviewEnabled"), prefs.bool(forKey: "studyTactileEnabled"),
-                      PersistentStudyActivity.current?.id == activity.id else { throw DirectReviewError.disabled }
-            }
+            // Always keep a visible review result available. Short-answer responses remain expanded text.
+            await activity.update(ActivityContent(state: .init(stage: .finished, answer: answer, compactFeedback: kind != .extended, answerFontSize: font), staleDate: nil))
             let data = try JSONEncoder().encode(SelectedReviewFeedback(answer: answer, waits: plan?.shortcutWaits ?? []))
             return .result(value: String(decoding: data, as: UTF8.self), dialog: IntentDialog("复习答案：\(answer)"))
         } catch {
