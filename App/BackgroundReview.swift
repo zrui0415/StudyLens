@@ -134,3 +134,69 @@ struct EndStudySession: LiveActivityIntent {
         return .result()
     }
 }
+
+
+private enum DirectReviewError: LocalizedError {
+    case disabled, restricted
+    var errorDescription: String? {
+        switch self {
+        case .disabled: return "请先在实验版配置 AI、开启快捷指令自学授权和震动反馈。"
+        case .restricted: return "此内容可能来自受限评估。请使用课后复习或允许 AI 辅助的学习资料。"
+        }
+    }
+}
+
+private struct SelectedReviewFeedback: Codable { let answer: String; let waits: [Double] }
+
+struct SubmitSelectedStudyReview: LiveActivityIntent {
+    static var title: LocalizedStringResource = "提交已选自学文字并震动反馈"
+    static var description = IntentDescription("主动选择并确认允许 AI 辅助的自学文字，返回可见复习答案及系统震动间隔。不会读取屏幕、不用于受限考试。")
+    static var openAppWhenRun = false
+    @Parameter(title: "已选自学文字") var text: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+        guard !ReviewGate.active else { throw BackgroundReviewError.busy }
+        ReviewGate.active = true
+        defer { ReviewGate.active = false }
+        let settings = AISettings.load()
+        let prefs = UserDefaults.standard
+        guard prefs.bool(forKey: "backgroundReviewEnabled"), prefs.bool(forKey: "studyTactileEnabled"), settings.enabled else {
+            throw DirectReviewError.disabled
+        }
+        guard SelectedStudyReviewGuard.permits(text) else { throw DirectReviewError.restricted }
+        guard text.count <= 12000, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw text.count > 12000 ? ImportError.large : ImportError.empty
+        }
+        guard let activity = PersistentStudyActivity.current else { throw BackgroundReviewError.unavailable }
+        let question = try TextReview.preview(text, blocked: prefs.string(forKey: "reviewBlockedTerms") ?? "")
+        try await requestConfirmation(actionName: .continue, dialog: IntentDialog("请确认以下文字是允许 AI 辅助的自学或课后复习内容，并同意发送至所选 AI 服务：\n\(question)"))
+        // Check authorization again after the operating system's visible prompt.
+        guard prefs.bool(forKey: "backgroundReviewEnabled"), prefs.bool(forKey: "studyTactileEnabled"),
+              AISettings.load() == settings, PersistentStudyActivity.current?.id == activity.id else {
+            throw DirectReviewError.disabled
+        }
+        let key = try Credentials.read(settings.keyID()) ?? ""
+        let kind = TextReview.kind(raw: text, question: question)
+        let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind)
+        await activity.update(ActivityContent(state: .init(stage: .processing), staleDate: nil))
+        do {
+            try Task.checkCancellation()
+            let response = try await TextReview.explain(request)
+            try Task.checkCancellation()
+            guard PersistentStudyActivity.current?.id == activity.id else { throw BackgroundReviewError.unavailable }
+            let answer = TextReview.visibleFeedback(response, kind: kind)
+            let duration = prefs.object(forKey: "studyTactileDuration") == nil ? 0.2 : prefs.double(forKey: "studyTactileDuration")
+            let interval = prefs.object(forKey: "studyTactileInterval") == nil ? 0.5 : prefs.double(forKey: "studyTactileInterval")
+            let plan = StudyTactilePlan.make(answer: answer, kind: kind, question: question, duration: duration, interval: interval)
+            let font = min(22, max(9, prefs.double(forKey: "feedbackFontSize")))
+            // Always keep a visible review result available. Short-answer responses remain expanded text.
+            await activity.update(ActivityContent(state: .init(stage: .finished, answer: answer, compactFeedback: kind != .extended, answerFontSize: font), staleDate: nil))
+            let data = try JSONEncoder().encode(SelectedReviewFeedback(answer: answer, waits: plan?.shortcutWaits ?? []))
+            return .result(value: String(decoding: data, as: UTF8.self), dialog: IntentDialog("复习答案：\(answer)"))
+        } catch {
+            if PersistentStudyActivity.current?.id == activity.id { await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: nil)) }
+            throw error
+        }
+    }
+}

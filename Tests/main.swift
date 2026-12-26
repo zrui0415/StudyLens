@@ -327,3 +327,10 @@ let grouped = tactile("A,C")!
 precondition(grouped.shortcutWaits == [1.5, 0.5, 0.5, 0.1])
 precondition(abs(grouped.events[1] - 1.7) < 0.0001)
 print("Approved manual review tactile groups and adjustable timing tests passed")
+
+
+precondition(SelectedStudyReviewGuard.permits("课后复习\n单选题：1+1等于多少？\nA. 1\nB. 2"))
+precondition(!SelectedStudyReviewGuard.permits("考试详情\n答题卡\n请选择？\nA. 甲\nB. 乙"))
+precondition(!SelectedStudyReviewGuard.permits("正在考试\n禁止使用AI\n选择题"))
+precondition(SelectedStudyReviewGuard.permits("考试回顾\n考试详情\n正确答案：B"))
+print("Explicitly selected review source guard tests passed")

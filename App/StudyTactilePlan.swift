@@ -79,3 +79,18 @@ enum StudyTactileStore {
         return pending.plan
     }
 }
+
+
+enum SelectedStudyReviewGuard {
+    static func permits(_ raw: String) -> Bool {
+        let text = raw.filter { !$0.isWhitespace }
+        let ongoing = #"考试进行中|考试中|正在考试|监考中|考试剩余时间|剩余答题时间|禁止使用AI|禁止使用人工智能|不允许使用AI|禁止外部辅助|正在测验"#
+        guard text.range(of: ongoing, options: [.regularExpression, .caseInsensitive]) == nil else { return false }
+        let assessment = #"考试详情|考试界面|提交试卷|交卷|答题卡|考试时间|考试剩余"#
+        let reviewed = #"考试已结束|已交卷|已提交|考试回顾|成绩已公布|答案解析|正确答案[:：]"#
+        if text.range(of: assessment, options: .regularExpression) != nil {
+            return text.range(of: reviewed, options: .regularExpression) != nil
+        }
+        return true
+    }
+}

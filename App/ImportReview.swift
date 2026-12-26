@@ -193,7 +193,7 @@ struct ReviewHome: View {
                             catch { tactileStatus = error.localizedDescription }
                         }
                         Button("恢复默认震动设置") { tactileDuration = 0.2; tactileInterval = 0.5 }
-                        Text("App 内支持时长和间隔；快捷指令执行系统震动，时长由 iOS 控制。仅重放已显示的自学复习结果。")
+                        Text("App 内支持时长和间隔；快捷指令执行系统震动，时长由 iOS 控制。可主动确认提交已选自学文字，直接播放可见复习结果。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if !tactileStatus.isEmpty { Text(tactileStatus).font(.caption).foregroundStyle(.secondary) }
