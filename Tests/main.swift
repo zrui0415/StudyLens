@@ -334,4 +334,16 @@ let reviewCard = "考试详情\n6/10\n答题卡\n6.（单选题）\n示例题？
 rejects { try TextReview.preview("交卷成功\n查看试卷详情", blocked: "") }
 let normalizedReview = try TextReview.preview(reviewCard, blocked: "")
 precondition(normalizedReview == "示例题？\nA. 甲\nB. 乙\nC. 丙\nD. 丁")
-print("Completed review card acceptance, receipt non-submission and active assessment rejection tests passed")
+print("Completed review card acceptance and receipt non-submission tests passed")
+
+// When tactile feedback is enabled, hide Dynamic Island answer display for non-extended questions
+// while keeping extended (short-answer) questions on the original persistent island display.
+precondition(TextReview.islandDisplay(kind: .choice, tactileEnabled: false) == .timed(seconds: 2))
+precondition(TextReview.islandDisplay(kind: .judgment, tactileEnabled: false) == .timed(seconds: 2))
+precondition(TextReview.islandDisplay(kind: .fill, tactileEnabled: false) == .timed(seconds: 2))
+precondition(TextReview.islandDisplay(kind: .extended, tactileEnabled: false) == .persistent)
+precondition(TextReview.islandDisplay(kind: .choice, tactileEnabled: true) == .hidden)
+precondition(TextReview.islandDisplay(kind: .judgment, tactileEnabled: true) == .hidden)
+precondition(TextReview.islandDisplay(kind: .fill, tactileEnabled: true) == .hidden)
+precondition(TextReview.islandDisplay(kind: .extended, tactileEnabled: true) == .persistent)
+print("Island display policy with tactile feedback toggle tests passed")

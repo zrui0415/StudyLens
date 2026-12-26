@@ -13,7 +13,19 @@ enum ReviewQuestionKind: Equatable {
     var displaySeconds: Int? { self == .extended ? nil : 2 }
 }
 
+enum IslandDisplayBehavior: Equatable {
+    case hidden
+    case timed(seconds: Int)
+    case persistent
+}
+
 enum TextReview {
+    static func islandDisplay(kind: ReviewQuestionKind, tactileEnabled: Bool) -> IslandDisplayBehavior {
+        if kind == .extended { return .persistent }
+        if tactileEnabled { return .hidden }
+        if let seconds = kind.displaySeconds { return .timed(seconds: seconds) }
+        return .persistent
+    }
     static func kind(raw: String, question: String) -> ReviewQuestionKind {
         let judgmentHeader = #"(?m)^\s*(?:第\s*\d+\s*题\s*|\d+\s*[.、．]\s*)?[\[【（(]?判断题"#
         if raw.range(of: judgmentHeader, options: .regularExpression) != nil { return .judgment }

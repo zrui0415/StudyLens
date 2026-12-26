@@ -40,6 +40,13 @@ enum PersistentStudyActivity {
         await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
     }
 
+    static func clearCompactIfNeeded() async {
+        guard !ReviewGate.active, let activity = current else { return }
+        if activity.content.state.compactFeedback {
+            await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+        }
+    }
+
     static func applyFontSize(_ value: Double) async {
         guard let activity = current else { return }
         let content = activity.content
@@ -54,11 +61,53 @@ enum PersistentStudyActivity {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }
+
+    fileprivate static func prepareForRequest(_ activity: Activity<ReviewProgressAttributes>?, display: IslandDisplayBehavior) async {
+        guard let activity else { return }
+        switch display {
+        case .hidden:
+            if activity.content.state.stage != .idle || activity.content.state.answer != nil {
+                await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+            }
+        case .timed, .persistent:
+            await activity.update(ActivityContent(state: .init(stage: .processing), staleDate: nil))
+        }
+    }
+
+    fileprivate static func publishAnswer(_ answer: String, to activity: Activity<ReviewProgressAttributes>?,
+                                          display: IslandDisplayBehavior, fontSize: Double) async {
+        guard let activity, current?.id == activity.id else { return }
+        switch display {
+        case .hidden:
+            if activity.content.state.stage != .idle || activity.content.state.answer != nil {
+                await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+            }
+        case .timed(let seconds):
+            await activity.update(ActivityContent(
+                state: .init(stage: .finished, answer: answer, compactFeedback: true, answerFontSize: fontSize),
+                staleDate: Date().addingTimeInterval(Double(seconds))
+            ))
+            try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
+            if current?.id == activity.id {
+                await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+            }
+        case .persistent:
+            await activity.update(ActivityContent(
+                state: .init(stage: .finished, answer: answer, compactFeedback: false, answerFontSize: fontSize),
+                staleDate: nil
+            ))
+        }
+    }
+
+    fileprivate static func markFailed(_ activity: Activity<ReviewProgressAttributes>?, display: IslandDisplayBehavior) async {
+        guard display != .hidden, let activity, current?.id == activity.id else { return }
+        await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: nil))
+    }
 }
 
 struct SubmitStudyText: LiveActivityIntent {
     static var title: LocalizedStringResource = "提交自学文本并显示反馈"
-    static var description = IntentDescription("将你主动提供且允许用于 AI 自学的文本在本机筛选，再提交已配置的 AI 服务；更新已经开启的自学实时活动。")
+    static var description = IntentDescription("将提供的文本在本机筛选后直接提交已配置的 AI 服务；开启复习震动反馈时非简答题不在灵动岛显示答案，简答题仍按原方案显示。")
     static var openAppWhenRun = false
 
     @Parameter(title: "自学文字") var text: String
@@ -70,42 +119,42 @@ struct SubmitStudyText: LiveActivityIntent {
         defer { ReviewGate.active = false }
 
         let settings = AISettings.load()
-        guard UserDefaults.standard.bool(forKey: "backgroundReviewEnabled"), settings.enabled else {
+        let prefs = UserDefaults.standard
+        guard prefs.bool(forKey: "backgroundReviewEnabled"), settings.enabled else {
             throw BackgroundReviewError.disabled
         }
-        // Never open a new Live Activity from the background submission.
-        guard let activity = PersistentStudyActivity.current else { throw BackgroundReviewError.unavailable }
         guard text.count <= 12000, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw text.count > 12000 ? ImportError.large : ImportError.empty
         }
-        let masks = UserDefaults.standard.string(forKey: "reviewBlockedTerms") ?? ""
+        let masks = prefs.string(forKey: "reviewBlockedTerms") ?? ""
         let question = try TextReview.preview(text, blocked: masks)
         let key = try Credentials.read(settings.keyID()) ?? ""
         let kind = TextReview.kind(raw: text, question: question)
+        let tactileEnabled = prefs.bool(forKey: "studyTactileEnabled")
+        let display = TextReview.islandDisplay(kind: kind, tactileEnabled: tactileEnabled)
+        let activity = PersistentStudyActivity.current
+        if display != .hidden && activity == nil {
+            throw BackgroundReviewError.unavailable
+        }
         let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind)
 
-        await activity.update(ActivityContent(state: .init(stage: .processing), staleDate: nil))
+        await PersistentStudyActivity.prepareForRequest(activity, display: display)
         do {
             try Task.checkCancellation()
             let answer = try await TextReview.explain(request)
             try Task.checkCancellation()
-            guard PersistentStudyActivity.current?.id == activity.id else { return .result() }
             let short = TextReview.visibleFeedback(answer, kind: kind)
-            let font = min(22, max(9, UserDefaults.standard.double(forKey: "feedbackFontSize")))
-            if let seconds = kind.displaySeconds {
-                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, compactFeedback: true, answerFontSize: font),
-                                                   staleDate: Date().addingTimeInterval(Double(seconds))))
-                try? await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000)
-                if PersistentStudyActivity.current?.id == activity.id {
-                    await activity.update(ActivityContent(state: .init(stage: .idle), staleDate: nil))
+            if tactileEnabled {
+                let duration = prefs.object(forKey: "studyTactileDuration") == nil ? 0.2 : prefs.double(forKey: "studyTactileDuration")
+                let interval = prefs.object(forKey: "studyTactileInterval") == nil ? 0.5 : prefs.double(forKey: "studyTactileInterval")
+                if let plan = StudyTactilePlan.make(answer: short, kind: kind, question: question, duration: duration, interval: interval) {
+                    StudyTactileStore.prepare(plan)
                 }
-            } else {
-                await activity.update(ActivityContent(state: .init(stage: .finished, answer: short, answerFontSize: font), staleDate: nil))
             }
+            let font = min(22, max(9, prefs.double(forKey: "feedbackFontSize")))
+            await PersistentStudyActivity.publishAnswer(short, to: activity, display: display, fontSize: font)
         } catch {
-            if PersistentStudyActivity.current?.id == activity.id {
-                await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: nil))
-            }
+            await PersistentStudyActivity.markFailed(activity, display: display)
             throw error
         }
         return .result()
@@ -135,13 +184,11 @@ struct EndStudySession: LiveActivityIntent {
     }
 }
 
-
 private enum DirectReviewError: LocalizedError {
-    case disabled, restricted
+    case disabled
     var errorDescription: String? {
         switch self {
-        case .disabled: return "请先在实验版配置 AI、开启快捷指令自学授权和震动反馈。"
-        case .restricted: return "此内容可能来自受限评估。请使用课后复习或允许 AI 辅助的学习资料。"
+        case .disabled: return "请先配置 AI 并开启快捷指令自学提交。"
         }
     }
 }
@@ -149,53 +196,56 @@ private enum DirectReviewError: LocalizedError {
 private struct SelectedReviewFeedback: Codable { let answer: String; let waits: [Double] }
 
 struct SubmitSelectedStudyReview: LiveActivityIntent {
-    static var title: LocalizedStringResource = "提交已选自学文字并震动反馈"
-    static var description = IntentDescription("主动选择并确认允许 AI 辅助的自学文字，返回可见复习答案及系统震动间隔。不会读取屏幕、不用于受限考试。")
+    static var title: LocalizedStringResource = "直接提交自学文字并震动反馈"
+    static var description = IntentDescription("对识别或选取的文字本机筛选后直接发送至已配置的 AI 服务；开启复习震动反馈时返回震动间隔并关闭非简答题的灵动岛显示，简答题仍按原方案在灵动岛显示。")
     static var openAppWhenRun = false
     @Parameter(title: "已选自学文字") var text: String
 
     @MainActor
-    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ReturnsValue<String> {
         guard !ReviewGate.active else { throw BackgroundReviewError.busy }
         ReviewGate.active = true
-        defer { ReviewGate.active = true }
+        defer { ReviewGate.active = false }
+
         let settings = AISettings.load()
         let prefs = UserDefaults.standard
-        guard prefs.bool(forKey: "backgroundReviewEnabled"), prefs.bool(forKey: "studyTactileEnabled"), settings.enabled else {
+        guard prefs.bool(forKey: "backgroundReviewEnabled"), settings.enabled else {
             throw DirectReviewError.disabled
         }
-        //guard SelectedStudyReviewGuard.permits(text) else { throw DirectReviewError.restricted }
         guard text.count <= 12000, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw text.count > 12000 ? ImportError.large : ImportError.empty
         }
-        guard let activity = PersistentStudyActivity.current else { throw BackgroundReviewError.unavailable }
         let question = try TextReview.preview(text, blocked: prefs.string(forKey: "reviewBlockedTerms") ?? "")
-        //try await requestConfirmation(actionName: .continue, dialog: IntentDialog("请确认以下文字是允许 AI 辅助的自学或课后复习内容，并同意发送至所选 AI 服务：\n\(question)"))
-        // Check authorization again after the operating system's visible prompt.
-        guard prefs.bool(forKey: "backgroundReviewEnabled"), prefs.bool(forKey: "studyTactileEnabled"),
-              AISettings.load() == settings, PersistentStudyActivity.current?.id == activity.id else {
-            throw DirectReviewError.disabled
-        }
         let key = try Credentials.read(settings.keyID()) ?? ""
         let kind = TextReview.kind(raw: text, question: question)
+        let tactileEnabled = prefs.bool(forKey: "studyTactileEnabled")
+        let display = TextReview.islandDisplay(kind: kind, tactileEnabled: tactileEnabled)
+        let activity = PersistentStudyActivity.current
+        if display != .hidden && activity == nil {
+            throw BackgroundReviewError.unavailable
+        }
         let request = try TextReview.request(settings: settings, key: key, question: question, kind: kind)
-        await activity.update(ActivityContent(state: .init(stage: .processing), staleDate: nil))
+
+        await PersistentStudyActivity.prepareForRequest(activity, display: display)
         do {
             try Task.checkCancellation()
             let response = try await TextReview.explain(request)
             try Task.checkCancellation()
-            guard PersistentStudyActivity.current?.id == activity.id else { throw BackgroundReviewError.unavailable }
             let answer = TextReview.visibleFeedback(response, kind: kind)
-            let duration = prefs.object(forKey: "studyTactileDuration") == nil ? 0.2 : prefs.double(forKey: "studyTactileDuration")
-            let interval = prefs.object(forKey: "studyTactileInterval") == nil ? 0.5 : prefs.double(forKey: "studyTactileInterval")
-            let plan = StudyTactilePlan.make(answer: answer, kind: kind, question: question, duration: duration, interval: interval)
+            let plan: StudyTactilePlan?
+            if tactileEnabled {
+                let duration = prefs.object(forKey: "studyTactileDuration") == nil ? 0.2 : prefs.double(forKey: "studyTactileDuration")
+                let interval = prefs.object(forKey: "studyTactileInterval") == nil ? 0.5 : prefs.double(forKey: "studyTactileInterval")
+                plan = StudyTactilePlan.make(answer: answer, kind: kind, question: question, duration: duration, interval: interval)
+            } else {
+                plan = nil
+            }
             let font = min(22, max(9, prefs.double(forKey: "feedbackFontSize")))
-            // Always keep a visible review result available. Short-answer responses remain expanded text.
-            await activity.update(ActivityContent(state: .init(stage: .finished, answer: answer, compactFeedback: kind != .extended, answerFontSize: font), staleDate: nil))
+            await PersistentStudyActivity.publishAnswer(answer, to: activity, display: display, fontSize: font)
             let data = try JSONEncoder().encode(SelectedReviewFeedback(answer: answer, waits: plan?.shortcutWaits ?? []))
-            return .result(value: String(decoding: data, as: UTF8.self), dialog: IntentDialog("复习答案：\(answer)"))
+            return .result(value: String(decoding: data, as: UTF8.self))
         } catch {
-            if PersistentStudyActivity.current?.id == activity.id { await activity.update(ActivityContent(state: .init(stage: .failed), staleDate: nil)) }
+            await PersistentStudyActivity.markFailed(activity, display: display)
             throw error
         }
     }

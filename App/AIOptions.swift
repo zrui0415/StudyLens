@@ -76,9 +76,9 @@ struct AIOptions: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("允许手动提交复习解析", isOn: $draft.enabled)
+                    Toggle("启用 AI 复习解析", isOn: $draft.enabled)
                 } footer: {
-                    Text("启用后，只有在首页预览并手动确认发送才会请求 AI。不会后台读取或自动提交文字。")
+                    Text("启用后，导入或通过快捷指令提交的题目将直接发送至所选 AI 服务。")
                 }
                 Section("服务和模型") {
                     Picker("服务", selection: $draft.custom) {
@@ -129,7 +129,7 @@ struct AIOptions: View {
                         Text(result).font(.subheadline).foregroundStyle(success ? Color.teal : Color.red)
                     }
                 } footer: {
-                    Text("测试会向所选接口发送一道 1 + 1 的样题，可能产生少量费用。仅在允许使用辅助工具时开启。")
+                    Text("测试会向所选接口发送一道 1 + 1 的样题，可能产生少量费用。")
                 }
             }
             .disabled(checking)
@@ -209,7 +209,7 @@ struct AIOptions: View {
                     let answer = try await AnswerService.answer(request)
                     guard !Task.isCancelled else { return }
                     success = answer == "B"
-                    result = success ? "连接正常，样题回答正确。记得允许手动提交并保存。" : "接口已响应，但样题结果有误。请检查模型。"
+                    result = success ? "连接正常，样题回答正确。记得开启 AI 复习解析并保存。" : "接口已响应，但样题结果有误。请检查模型。"
                 } catch { if !Task.isCancelled { failure(error) } }
             }
         } catch { failure(error) }

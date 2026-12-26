@@ -7,11 +7,13 @@ final class ReviewInbox: ObservableObject {
     static let shared = ReviewInbox()
     @Published var text = ""
     @Published var importID = UUID()
+    @Published var shouldAutoSend = false
     func receive(_ value: String) throws {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ImportError.empty }
         guard trimmed.count <= 12000 else { throw ImportError.large }
         text = trimmed
+        shouldAutoSend = true
         importID = UUID()
     }
 }
@@ -28,7 +30,7 @@ enum ImportError: LocalizedError {
 
 struct ImportReviewText: AppIntent {
     static var title: LocalizedStringResource = "导入复习文本"
-    static var description = IntentDescription("把你主动选择、允许用于学习的文字导入拾题文本版，打开 App 预览；不会在后台录屏或发送。")
+    static var description = IntentDescription("把识别或选取的文字导入拾题文本版，筛选后直接发送获取精简答案。")
     static var openAppWhenRun = true
 
     @Parameter(title: "文字") var text: String
@@ -71,7 +73,6 @@ struct ReviewHome: View {
     @AppStorage("feedbackFontSize") private var feedbackFontSize = 9.0
     @State private var progress: Activity<ReviewProgressAttributes>?
     @AppStorage("backgroundReviewEnabled") private var backgroundReviewEnabled = false
-    @State private var askBackgroundPermission = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var persistentActive = false
     @State private var persistentActivityID: String?
@@ -84,6 +85,7 @@ struct ReviewHome: View {
     @State private var busy = false
     @State private var job: Task<Void, Never>?
     @State private var generation = UUID()
+    @State private var handledImportID: UUID?
     @FocusState private var editing: Bool
 
     var body: some View {
@@ -102,7 +104,7 @@ struct ReviewHome: View {
                             .font(.caption)
                             .foregroundStyle(shortcutImportFailed ? Color.red : Color.secondary)
                     }
-                    Text("将打开苹果的快捷指令导入页面，确认后才会添加。请仅用于允许使用 AI 的自学内容。")
+                    Text("将打开苹果的快捷指令导入页面，确认后即可添加。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("灵动岛") {
@@ -130,7 +132,7 @@ struct ReviewHome: View {
                     .disabled(!persistentActive || changingPersistentActivity)
                 }
                 Section {
-                    Text("无需屏幕共享。导入你有许可的文字后，在本机检查题目。请在课后或允许使用 AI 的自学场景中使用。")
+                    Text("无需屏幕共享。通过快捷指令导入屏幕识别文字后将自动筛选并直接发送，也可在此手动粘贴题目。")
                         .font(.subheadline).foregroundStyle(.secondary)
                     TextEditor(text: $inbox.text)
                         .frame(minHeight: 160)
@@ -158,10 +160,10 @@ struct ReviewHome: View {
                             review()
                         } label: {
                             if busy { ProgressView() }
-                            else { Label("确认发送并获取精简答案", systemImage: "book") }
+                            else { Label("直接发送并获取精简答案", systemImage: "paperplane") }
                         }.disabled(busy)
                     } header: { Text("待发送内容") }
-                      footer: { Text("点击确认即将此筛选结果发送至所选 AI 服务，可能产生费用。仅在允许使用 AI 的自学中使用。") }
+                      footer: { Text("快捷指令导入的文字通过筛选后将自动直接发送；手动编辑后可点击上方按钮直接发送。") }
                 }
                 if !explanation.isEmpty {
                     Section("精简复习答案") {
@@ -193,7 +195,7 @@ struct ReviewHome: View {
                             catch { tactileStatus = error.localizedDescription }
                         }
                         Button("恢复默认震动设置") { tactileDuration = 0.2; tactileInterval = 0.5 }
-                        Text("App 内支持时长和间隔；快捷指令执行系统震动，时长由 iOS 控制。可主动确认提交已选自学文字，直接播放可见复习结果。")
+                        Text("开启后，选择/判断/填空题将关闭在灵动岛显示答案，简答题依旧按原方案在灵动岛显示。App 内支持时长和间隔；快捷指令执行系统震动，时长由 iOS 控制。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if !tactileStatus.isEmpty { Text(tactileStatus).font(.caption).foregroundStyle(.secondary) }
@@ -213,11 +215,10 @@ struct ReviewHome: View {
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
                 Section {
-                    Toggle("允许快捷指令主动提交自学文本", isOn: Binding(get: { backgroundReviewEnabled }, set: { value in
-                        if value { askBackgroundPermission = true } else { backgroundReviewEnabled = false }
-                    })).disabled(!settings.enabled || busy)
+                    Toggle("允许快捷指令主动提交自学文本", isOn: $backgroundReviewEnabled)
+                        .disabled(!settings.enabled || busy)
                 } header: { Text("快捷指令自学模式") }
-                footer: { Text("默认关闭。先打开首页的常驻灵动岛开关。授权后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
+                footer: { Text("先打开首页的常驻灵动岛开关。开启后，运行快捷指令会直接发送本机筛选后的文字。开启复习震动反馈时，非简答题不在灵动岛显示答案，简答题仍按原方案在灵动岛显示。") }
             }
             .navigationTitle("拾题")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
@@ -226,11 +227,10 @@ struct ReviewHome: View {
                 if settings != value { backgroundReviewEnabled = false }
                 settings = value
             } }
-            .confirmationDialog("允许快捷指令提交自学文本？", isPresented: $askBackgroundPermission, titleVisibility: .visible) {
-                Button("允许主动提交") { backgroundReviewEnabled = true }
-                Button("取消", role: .cancel) { backgroundReviewEnabled = false }
-            } message: { Text("每次主动运行指定快捷指令时，会将本地筛选的文字发送给所选 AI 服务，可能产生费用。请确保内容与场景允许外部辅助。只有你本人可以开启或关闭。") }
-            .onAppear { makePreview(); refreshPersistentActivity() }
+            .onAppear {
+                if !syncIncomingImportIfNeeded() { makePreview(autoSend: false) }
+                refreshPersistentActivity()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { refreshPersistentActivity() }
             }
@@ -247,11 +247,25 @@ struct ReviewHome: View {
                     }
                 }
             }
-            .onChange(of: inbox.text) { _, _ in makePreview() }
-            .onChange(of: inbox.importID) { _, _ in makePreview() }
-            .onChange(of: blocked) { _, _ in makePreview() }
+            .onChange(of: inbox.text) { _, _ in
+                if syncIncomingImportIfNeeded() { return }
+                if handledImportID == inbox.importID, busy,
+                   (try? TextReview.preview(inbox.text, blocked: blocked)) == preview {
+                    return
+                }
+                handledImportID = nil
+                makePreview(autoSend: false)
+            }
+            .onChange(of: inbox.importID) { _, _ in _ = syncIncomingImportIfNeeded() }
+            .onChange(of: blocked) { _, _ in makePreview(autoSend: false) }
             .onChange(of: feedbackFontSize) { _, value in Task { await PersistentStudyActivity.applyFontSize(value) } }
-            .onChange(of: tactileEnabled) { _, enabled in if !enabled { StudyTactileStore.clear() } }
+            .onChange(of: tactileEnabled) { _, enabled in
+                if enabled {
+                    Task { await PersistentStudyActivity.clearCompactIfNeeded() }
+                } else {
+                    StudyTactileStore.clear()
+                }
+            }
         }
     }
 
@@ -334,16 +348,27 @@ struct ReviewHome: View {
         explanation = ""
         issue = ""
     }
-    private func makePreview() {
+    private func syncIncomingImportIfNeeded() -> Bool {
+        guard inbox.shouldAutoSend, handledImportID != inbox.importID else { return false }
+        handledImportID = inbox.importID
+        inbox.shouldAutoSend = false
+        makePreview(autoSend: true)
+        return true
+    }
+
+    private func makePreview(autoSend: Bool = false) {
         invalidate()
         guard !inbox.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             preview = try TextReview.preview(inbox.text, blocked: blocked)
+            if autoSend && settings.enabled {
+                review()
+            }
         } catch { issue = error.localizedDescription }
     }
     private func review() {
         guard !preview.isEmpty, !busy else { return }
-        guard settings.enabled else { issue = "请先在 AI 设置中允许手动提交并保存。"; return }
+        guard settings.enabled else { issue = "请先在 AI 设置中开启 AI 复习解析并保存。"; return }
         do {
             let checked = try TextReview.preview(inbox.text, blocked: blocked)
             guard checked == preview else { invalidate(); issue = "文本已改变，请重新预览。"; return }
@@ -354,7 +379,8 @@ struct ReviewHome: View {
             generation = id
             editing = false
             busy = true
-            if showProgress && ActivityAuthorizationInfo().areActivitiesEnabled {
+            let display = TextReview.islandDisplay(kind: kind, tactileEnabled: tactileEnabled)
+            if showProgress && display != .hidden && ActivityAuthorizationInfo().areActivitiesEnabled {
                 progress = try? Activity.request(attributes: ReviewProgressAttributes(),
                     content: ActivityContent(state: .init(stage: .processing), staleDate: Date().addingTimeInterval(60)), pushType: nil)
             }
@@ -365,6 +391,9 @@ struct ReviewHome: View {
                     let result = try await TextReview.explain(request)
                     guard !Task.isCancelled, generation == id else { return }
                     explanation = TextReview.visibleFeedback(result, kind: kind)
+                    if let plan = tactilePlan {
+                        try? tactilePlayer.play(plan)
+                    }
                     if let finished = progress {
                         progress = nil
                         await finished.end(ActivityContent(state: .init(stage: .finished), staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15)))
