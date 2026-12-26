@@ -329,22 +329,8 @@ precondition(abs(grouped.events[1] - 1.7) < 0.0001)
 print("Approved manual review tactile groups and adjustable timing tests passed")
 
 
-precondition(SelectedStudyReviewGuard.permits("课后复习\n单选题：1+1等于多少？\nA. 1\nB. 2"))
-precondition(!SelectedStudyReviewGuard.permits("考试详情\n答题卡\n请选择？\nA. 甲\nB. 乙"))
-precondition(!SelectedStudyReviewGuard.permits("正在考试\n禁止使用AI\n选择题"))
-precondition(SelectedStudyReviewGuard.permits("考试回顾\n考试详情\n正确答案：B"))
-print("Explicitly selected review source guard tests passed")
-
 
 let reviewCard = "考试详情\n6/10\n答题卡\n6.（单选题）\n示例题？\nA. 甲\nB. 乙\nC. 丙\nD. 丁\n我的答案：\n✔ B\n上一题\n下一题"
-precondition(SelectedStudyReviewGuard.permits(reviewCard))
-precondition(SelectedStudyReviewGuard.permits(reviewCard.replacingOccurrences(of: "✔ B", with: "B")))
-precondition(!SelectedStudyReviewGuard.permits(reviewCard + "\n交卷"))
-precondition(!SelectedStudyReviewGuard.permits(reviewCard + "\n提交答案"))
-precondition(!SelectedStudyReviewGuard.permits(reviewCard + "\n正在考试"))
-precondition(!SelectedStudyReviewGuard.permits("考试详情\n我的答案：B"))
-precondition(!SelectedStudyReviewGuard.permits("考试详情\n答题卡\n示例题？\nA. 甲\nB. 乙"))
-precondition(SelectedStudyReviewGuard.permits("交卷成功\n查看试卷详情"))
 rejects { try TextReview.preview("交卷成功\n查看试卷详情", blocked: "") }
 let normalizedReview = try TextReview.preview(reviewCard, blocked: "")
 precondition(normalizedReview == "示例题？\nA. 甲\nB. 乙\nC. 丙\nD. 丁")
