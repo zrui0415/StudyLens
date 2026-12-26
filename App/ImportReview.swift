@@ -53,6 +53,17 @@ struct ReviewHome: View {
     @AppStorage("reviewBlockedTerms") private var blocked = ""
     @State private var preview = ""
     @State private var explanation = ""
+    @AppStorage("studyTactileEnabled") private var tactileEnabled = false
+    @AppStorage("studyTactileDuration") private var tactileDuration = 0.2
+    @AppStorage("studyTactileInterval") private var tactileInterval = 0.5
+    @StateObject private var tactilePlayer = StudyTactilePlayer()
+    @State private var tactileStatus = ""
+    private var tactilePlan: StudyTactilePlan? {
+        guard tactileEnabled, !explanation.isEmpty else { return nil }
+        return StudyTactilePlan.make(answer: explanation,
+             kind: TextReview.kind(raw: inbox.text, question: preview),
+             question: preview, duration: tactileDuration, interval: tactileInterval)
+    }
     @State private var issue = ""
     @State private var showSettings = false
     @State private var showTutorial = false
@@ -84,7 +95,7 @@ struct ReviewHome: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Button(action: addStudyShortcut) {
-                        Label("添加拾题快捷指令", systemImage: "plus.circle")
+                        Label("添加实验版快捷指令", systemImage: "plus.circle")
                     }
                     if !shortcutImportStatus.isEmpty {
                         Text(shortcutImportStatus)
@@ -153,9 +164,40 @@ struct ReviewHome: View {
                       footer: { Text("点击确认即将此筛选结果发送至所选 AI 服务，可能产生费用。仅在允许使用 AI 的自学中使用。") }
                 }
                 if !explanation.isEmpty {
-                    Section("精简复习答案") { Text(explanation).textSelection(.enabled) }
+                    Section("精简复习答案") {
+                        Text(explanation).textSelection(.enabled)
+                        if let plan = tactilePlan {
+                            Button("播放震动反馈") {
+                                do { try tactilePlayer.play(plan); tactileStatus = "正在播放已显示的复习结果。" }
+                                catch { tactileStatus = error.localizedDescription }
+                            }
+                            Button("准备快捷指令震动反馈") {
+                                StudyTactileStore.prepare(plan)
+                                tactileStatus = "已准备。两分钟内运行实验版的复习震动快捷指令。"
+                            }
+                        }
+                    }
                 }
                 if !issue.isEmpty { Section("提示") { Text(issue).foregroundStyle(.secondary) } }
+                Section("震动反馈 · 实验功能") {
+                    Toggle("启用复习震动反馈", isOn: $tactileEnabled)
+                    if tactileEnabled {
+                        Text("App 内单次震动：\(tactileDuration, specifier: "%.2f") 秒")
+                        Slider(value: $tactileDuration, in: 0.05...0.8, step: 0.05)
+                        Text("震动间隔：\(tactileInterval, specifier: "%.1f") 秒")
+                        Slider(value: $tactileInterval, in: 0.1...2.0, step: 0.1)
+                        Button("试震 3 次") {
+                            let test = StudyTactilePlan(groups: [3], interval: tactileInterval,
+                                groupGap: max(1.5, tactileInterval * 3), duration: tactileDuration)
+                            do { try tactilePlayer.play(test); tactileStatus = "正在测试 App 内震动。" }
+                            catch { tactileStatus = error.localizedDescription }
+                        }
+                        Button("恢复默认震动设置") { tactileDuration = 0.2; tactileInterval = 0.5 }
+                        Text("App 内支持时长和间隔；快捷指令执行系统震动，时长由 iOS 控制。仅重放已显示的自学复习结果。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !tactileStatus.isEmpty { Text(tactileStatus).font(.caption).foregroundStyle(.secondary) }
+                }
                 Section("设置") {
                     Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
                     VStack(alignment: .leading, spacing: 8) {
@@ -209,6 +251,7 @@ struct ReviewHome: View {
             .onChange(of: inbox.importID) { _, _ in makePreview() }
             .onChange(of: blocked) { _, _ in makePreview() }
             .onChange(of: feedbackFontSize) { _, value in Task { await PersistentStudyActivity.applyFontSize(value) } }
+            .onChange(of: tactileEnabled) { _, enabled in if !enabled { StudyTactileStore.clear() } }
         }
     }
 
@@ -223,7 +266,7 @@ struct ReviewHome: View {
               components.path.range(of: #"^/shortcuts/[A-Za-z0-9]+$"#, options: .regularExpression) != nil,
               let url = components.url else {
             shortcutImportFailed = true
-            shortcutImportStatus = "暂未配置有效的 iCloud 分享链接。"
+            shortcutImportStatus = "实验指令需先在快捷指令中导入并验证，正式版指令不受影响。"
             return
         }
         shortcutImportFailed = false
@@ -277,6 +320,8 @@ struct ReviewHome: View {
     }
 
     private func invalidate() {
+        StudyTactileStore.clear()
+        tactileStatus = ""
         generation = UUID()
         job?.cancel()
         job = nil
@@ -303,7 +348,8 @@ struct ReviewHome: View {
             let checked = try TextReview.preview(inbox.text, blocked: blocked)
             guard checked == preview else { invalidate(); issue = "文本已改变，请重新预览。"; return }
             let key = try Credentials.read(settings.keyID()) ?? ""
-            let request = try TextReview.request(settings: settings, key: key, question: checked)
+            let kind = TextReview.kind(raw: inbox.text, question: checked)
+            let request = try TextReview.request(settings: settings, key: key, question: checked, kind: kind)
             let id = UUID()
             generation = id
             editing = false
@@ -318,7 +364,7 @@ struct ReviewHome: View {
                 do {
                     let result = try await TextReview.explain(request)
                     guard !Task.isCancelled, generation == id else { return }
-                    explanation = result
+                    explanation = TextReview.visibleFeedback(result, kind: kind)
                     if let finished = progress {
                         progress = nil
                         await finished.end(ActivityContent(state: .init(stage: .finished), staleDate: nil), dismissalPolicy: .after(Date().addingTimeInterval(15)))

@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
-  <key>CFBundleDisplayName</key><string>拾题</string>
+  <key>CFBundleDisplayName</key><string>拾题实验版</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -16,5 +16,5 @@
   </dict>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
   <key>NSSupportsLiveActivities</key><true/>
-  <key>StudyShortcutShareURL</key><string>https://www.icloud.com/shortcuts/772abc9777d14d2bbaac833fd37a2c7f</string>
+  <key>StudyShortcutShareURL</key><string></string>
 </dict></plist>

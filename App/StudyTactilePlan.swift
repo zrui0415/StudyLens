@@ -1,0 +1,81 @@
+import Foundation
+
+// A tactile representation of an already displayed, manually reviewed answer.
+struct StudyTactilePlan: Codable, Equatable {
+    let groups: [Int]
+    let interval: Double
+    let groupGap: Double
+    let duration: Double
+
+    static func make(answer: String, kind: ReviewQuestionKind, question: String,
+                     duration: Double, interval: Double) -> Self? {
+        let groups: [Int]
+        if kind == .judgment {
+            switch TextReview.judgmentSymbol(answer) {
+            case "✔️": groups = [1]
+            case "✖️": groups = [2]
+            default: return nil
+            }
+        } else if kind == .choice {
+            let cleaned = answer.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            guard cleaned.range(of: #"^[A-Z](?:[\s,，、;；]*[A-Z])*[。.]?$"#, options: .regularExpression) != nil else { return nil }
+            let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            let available = Set(question.components(separatedBy: .newlines).compactMap { line -> Character? in
+                guard line.range(of: #"^[A-Z]\.\s+\S"#, options: .regularExpression) != nil else { return nil }
+                return line.first
+            })
+            let labels = cleaned.filter { $0.isASCII && $0.isLetter }
+            guard !labels.isEmpty, labels.count <= available.count,
+                  Set(labels).count == labels.count, labels.allSatisfy({ available.contains($0) }) else { return nil }
+            groups = labels.sorted().compactMap { alphabet.firstIndex(of: $0).map { $0 + 1 } }
+        } else { return nil }
+        return Self(groups: groups, interval: min(2, max(0.1, interval.isFinite ? interval : 0.5)),
+                    groupGap: max(1.5, min(6, max(0.1, interval.isFinite ? interval : 0.5) * 3)),
+                    duration: min(0.8, max(0.05, duration.isFinite ? duration : 0.2)))
+    }
+
+    // Apple Shortcuts supplies the vibration pulse. Its duration is system-defined.
+    var shortcutWaits: [Double] {
+        groups.enumerated().flatMap { groupIndex, count in
+            (0..<count).map { pulse in
+                if pulse + 1 < count { return interval }
+                return groupIndex + 1 < groups.count ? groupGap : 0.1
+            }
+        }
+    }
+
+    var events: [Double] {
+        var offsets: [Double] = []
+        var offset = 0.0
+        for (index, count) in groups.enumerated() {
+            for pulse in 0..<count {
+                offsets.append(offset)
+                offset += duration
+                if pulse + 1 < count { offset += interval }
+            }
+            if index + 1 < groups.count { offset += groupGap }
+        }
+        return offsets
+    }
+}
+
+enum StudyTactileStore {
+    private struct Pending: Codable {
+        let plan: StudyTactilePlan
+        let expires: Date
+    }
+    private static let key = "approvedStudyTactilePlan"
+    static func prepare(_ plan: StudyTactilePlan) {
+        if let data = try? JSONEncoder().encode(Pending(plan: plan, expires: Date().addingTimeInterval(120))) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
+    static func take() -> StudyTactilePlan? {
+        defer { clear() }
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let pending = try? JSONDecoder().decode(Pending.self, from: data),
+              pending.expires > Date() else { return nil }
+        return pending.plan
+    }
+}

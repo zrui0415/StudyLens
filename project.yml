@@ -7,9 +7,9 @@ settings:
     SWIFT_VERSION: "5.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
     TARGETED_DEVICE_FAMILY: "1"
-    CURRENT_PROJECT_VERSION: 17
-    MARKETING_VERSION: "2.1.1"
-    LENS_ID: org.example.StudyLensText
+    CURRENT_PROJECT_VERSION: 18
+    MARKETING_VERSION: "2.2.0"
+    LENS_ID: org.example.StudyLensText.haptic
     GENERATE_INFOPLIST_FILE: NO
 targets:
   StudyLensText:

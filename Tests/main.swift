@@ -307,3 +307,23 @@ precondition(!paragraph.contains(where: { $0.isNewline }))
 precondition(TextReview.visibleFeedback("F=ma\n质量不变；\n加速度与合力成正比", kind: .extended) == "F=ma；质量不变；加速度与合力成正比")
 precondition(TextReview.visibleFeedback(String(repeating: "字", count: 700), kind: .extended) == "答复过长，请缩小题目范围后重试")
 print("One-paragraph concise answer and no silent clipping tests passed")
+
+
+let tactileQuestion = "选择题？\nA. 甲\nB. 乙\nC. 丙\nD. 丁\nE. 戊"
+func tactile(_ answer: String, _ kind: ReviewQuestionKind = .choice) -> StudyTactilePlan? {
+    StudyTactilePlan.make(answer: answer, kind: kind, question: tactileQuestion, duration: 0.2, interval: 0.5)
+}
+precondition(tactile("A")?.groups == [1])
+precondition(tactile("E")?.groups == [5])
+precondition(tactile("D,A")?.groups == [1,4])
+precondition(tactile("正确", .judgment)?.groups == [1])
+precondition(tactile("错误", .judgment)?.groups == [2])
+precondition(tactile("不确定", .judgment) == nil)
+precondition(tactile("F") == nil && tactile("答案是：B") == nil && tactile("AA") == nil)
+precondition(tactile("B", .fill) == nil && tactile("B", .extended) == nil)
+let timings = tactile("D")!
+precondition(timings.events.count == 4 && abs(timings.events[1] - 0.7) < 0.0001)
+let grouped = tactile("A,C")!
+precondition(grouped.shortcutWaits == [1.5, 0.5, 0.5, 0.1])
+precondition(abs(grouped.events[1] - 1.7) < 0.0001)
+print("Approved manual review tactile groups and adjustable timing tests passed")
