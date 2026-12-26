@@ -76,6 +76,9 @@ enum ExerciseText {
     private static let option = #"^[A-Ha-hＡ-Ｈ](?:\s*[.、．:：)）｡。]\s*|\s+|$)"#
     private static let signal = #"[？?]|_{2,}|[（(]\s*[)）]|下列|以下哪|是否正确|正确的是|错误的是|哪一项|简述|请说明|试述|为什么|如何"#
     private static let footer = #"^(?:上一题|下一题|提交答案|交卷|确认提交|答案解析|参考答案|识别一次|结束共享|查看解析|返回首页|收藏本题|答题卡|提交试卷|暂存答案|本地样题)"#
+    // Completed-review pages show a separate answer summary after the options.
+    // Its repeated letter is not an option marker. Require an explicit heading.
+    private static let reviewAnswerFooter = #"^(?:我\s*的\s*答\s*案|我\s*的\s*作\s*答|正\s*确\s*答\s*案|已\s*选\s*答\s*案)\s*(?:[:：].*|$)"#
     private static let noise = #"^(?:[a-zA-Z⚑⚐]?(?:取消)?标记(?:本题)?|[（(]?共\d+题[,，、]?\d*(?:[.．]\d+)?分?[）)]?|[（(]\d+(?:[.．]\d+)?分[）)]|返回|学习通|剩余时间.*|当前进度.*|[0-9]{1,2}[:：]\d\d(?::\d\d)?|[LlI]?\d{1,3}['′’]\d{1,2}["″”]?|[01Il|]*(?:[45]G[A+]?|LTE)\d{0,3}%?|单选练习SL4702|由DeepSeek回答)$"#
     private static let identity = #"^(?:姓名|学号|考号|班级|学校|考生号|准考证号)\s*[:：]|^[\p{Han}·]{1,6}\s*[(（]?\s*\d{6,14}\s*[)）]?$"#
     private static let sensitive = #"(?i)(验证码|动态口令|短信密码|api[\s_-]*key|bearer\s|sk-[a-z0-9_-]{10,}|https?://\S+\?|\b1[3-9]\d{9}\b|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}|[\p{Han}·]{2,5}[（(]\d{6,14}[)）])"#
@@ -295,6 +298,7 @@ enum ExerciseText {
         let letters = Array("ABCDEFGH")
         for (i, original) in rows.enumerated() where i >= start {
             if matches(original, footer) { break }
+            if !stem.isEmpty, !options.isEmpty, matches(original, reviewAnswerFooter) { break }
             var line = original
             if i == start || stem.isEmpty {
                 line = strip(line, score)
