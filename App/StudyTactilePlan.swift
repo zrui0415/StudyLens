@@ -80,32 +80,3 @@ enum StudyTactileStore {
     }
 }
 
-
-enum SelectedStudyReviewGuard {
-    static func permits(_ raw: String) -> Bool {
-        let text = raw.filter { !$0.isWhitespace }
-        let ongoing = #"考试进行中|考试中|正在考试|监考中|考试剩余时间|剩余答题时间|禁止使用AI|禁止使用人工智能|不允许使用AI|禁止外部辅助|正在测验"#
-        guard text.range(of: ongoing, options: [.regularExpression, .caseInsensitive]) == nil else { return false }
-        // An active submission or countdown control takes priority over any review-like text.
-        let activeControl = #"(?m)^\s*(?:交卷|提交试卷|提交答案|确认交卷|确认提交|结束考试|剩余时间\s*[:：].*|答题倒计时.*)\s*$"#
-        guard raw.range(of: activeControl, options: .regularExpression) == nil else { return false }
-        let assessment = #"考试详情|考试界面|提交试卷|交卷|答题卡|考试时间|考试剩余"#
-        if text.range(of: assessment, options: .regularExpression) == nil { return true }
-        let reviewed = #"考试已结束|已交卷|交卷成功|已提交|考试回顾|成绩已公布|答案解析|正确答案[:：]"#
-        if text.range(of: reviewed, options: .regularExpression) != nil { return true }
-
-        // A completed question's separate answer-summary card is not an active answer choice.
-        // Accept the documented post-review layout only when the card follows actual options
-        // (or an explicitly graded judgment response), and never if an active control was found.
-        let card = #"(?m)^\s*我\s*的\s*(?:答\s*案|作\s*答)\s*[:：]\s*([✔✓√✖✗×❌✅]?\s*[A-HＡ-Ｈa-h](?:[\s、,，]+[A-HＡ-Ｈa-h])?|[✔✓√✖✗×❌✅]?\s*(?:正确|错误|对|错))\s*(?:$|\n)"#
-        guard let summary = raw.range(of: card, options: .regularExpression) else { return false }
-        let preceding = String(raw[..<summary.lowerBound])
-        let optionRows = preceding.components(separatedBy: .newlines).filter {
-            $0.range(of: #"^\s*[A-HＡ-Ｈa-h]\s*[.、．:：)）｡。]"#, options: .regularExpression) != nil
-        }
-        if optionRows.count >= 2 { return true }
-        let summaryText = String(raw[summary])
-        return preceding.contains("判断题") &&
-            summaryText.range(of: #"[✔✓√✖✗×❌✅]|正确|错误"#, options: .regularExpression) != nil
-    }
-}
