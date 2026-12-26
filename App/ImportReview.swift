@@ -97,7 +97,7 @@ struct ReviewHome: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     Button(action: addStudyShortcut) {
-                        Label("添加实验版快捷指令", systemImage: "plus.circle")
+                        Label("添加快捷指令", systemImage: "plus.circle")
                     }
                     if !shortcutImportStatus.isEmpty {
                         Text(shortcutImportStatus)
@@ -135,7 +135,7 @@ struct ReviewHome: View {
                     Text("无需屏幕共享。通过快捷指令导入屏幕识别文字后将自动筛选并直接发送，也可在此手动粘贴题目。")
                         .font(.subheadline).foregroundStyle(.secondary)
                     TextEditor(text: $inbox.text)
-                        .frame(minHeight: 160)
+                        .frame(height: 56)
                         .focused($editing)
                         .privacySensitive()
                         .accessibilityLabel("待复习文字")
@@ -280,7 +280,7 @@ struct ReviewHome: View {
               components.path.range(of: #"^/shortcuts/[A-Za-z0-9]+$"#, options: .regularExpression) != nil,
               let url = components.url else {
             shortcutImportFailed = true
-            shortcutImportStatus = "实验指令需先在快捷指令中导入并验证，正式版指令不受影响。"
+            shortcutImportStatus = "快捷指令链接无效，请检查配置。"
             return
         }
         shortcutImportFailed = false
