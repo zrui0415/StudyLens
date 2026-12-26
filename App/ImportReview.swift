@@ -148,7 +148,7 @@ struct ReviewHome: View {
                 } header: { Text("导入文字") }
                 Section {
                     TextEditor(text: $blocked)
-                        .frame(minHeight: 70)
+                        .frame(height: 36)
                         .privacySensitive()
                         .accessibilityLabel("屏蔽词")
                     Text("导入或编辑文字后自动在本机筛选。").font(.caption)
