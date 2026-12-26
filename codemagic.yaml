@@ -1,6 +1,6 @@
 workflows:
   studylens-text-unsigned:
-    name: StudyLens Text 2.2.1 Haptic Review Experiment (Unsigned)
+    name: StudyLens Text 2.2.2 Completed Review Fix (Unsigned)
     instance_type: mac_mini_m2
     max_build_duration: 30
     environment:
