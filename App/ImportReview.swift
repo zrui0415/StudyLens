@@ -131,6 +131,28 @@ struct ReviewHome: View {
                     }
                     .disabled(!persistentActive || changingPersistentActivity)
                 }
+                Section("设置") {
+                    Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("展开答案字号：\(Int(feedbackFontSize)) pt")
+                        Slider(value: $feedbackFontSize, in: 9...22, step: 1)
+                            .accessibilityLabel("展开答案字号")
+                        Text("字号预览：温度改变会影响电阻。")
+                            .font(.system(size: feedbackFontSize, weight: .semibold))
+                            .padding(8)
+                        Button("恢复默认字号") { feedbackFontSize = 9 }
+                    }
+                    Button("AI 设置") { showSettings = true }.disabled(busy)
+                    Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
+                }
+                Section("震动反馈 · 实验功能") {
+                    Toggle("启用复习震动反馈", isOn: $tactileEnabled)
+                }
+                Section {
+                    Toggle("允许快捷指令主动提交自学文本", isOn: $backgroundReviewEnabled)
+                        .disabled(!settings.enabled || busy)
+                } header: { Text("快捷指令自学模式") }
+                footer: { Text("先打开首页的常驻灵动岛开关。开启后，运行快捷指令会直接发送本机筛选后的文字。开启复习震动反馈时，非简答题不在灵动岛显示答案，简答题仍按原方案在灵动岛显示。") }
                 Section {
                     Text("无需屏幕共享。通过快捷指令导入屏幕识别文字后将自动筛选并直接发送，也可在此手动粘贴题目。")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -146,13 +168,6 @@ struct ReviewHome: View {
                             .disabled(inbox.text.isEmpty)
                     }
                 } header: { Text("导入文字") }
-                Section {
-                    TextEditor(text: $blocked)
-                        .frame(height: 36)
-                        .privacySensitive()
-                        .accessibilityLabel("屏蔽词")
-                    Text("导入或编辑文字后自动在本机筛选。").font(.caption)
-                } header: { Text("隐私过滤") } footer: { Text("每行一个屏蔽词，如姓名或学号。未通过完整性检查的文本不会提交。") }
                 if !preview.isEmpty {
                     Section {
                         Text(preview).textSelection(.enabled).privacySensitive()
@@ -181,44 +196,13 @@ struct ReviewHome: View {
                     }
                 }
                 if !issue.isEmpty { Section("提示") { Text(issue).foregroundStyle(.secondary) } }
-                Section("震动反馈 · 实验功能") {
-                    Toggle("启用复习震动反馈", isOn: $tactileEnabled)
-                    if tactileEnabled {
-                        Text("App 内单次震动：\(tactileDuration, specifier: "%.2f") 秒")
-                        Slider(value: $tactileDuration, in: 0.05...0.8, step: 0.05)
-                        Text("震动间隔：\(tactileInterval, specifier: "%.1f") 秒")
-                        Slider(value: $tactileInterval, in: 0.1...2.0, step: 0.1)
-                        Button("试震 3 次") {
-                            let test = StudyTactilePlan(groups: [3], interval: tactileInterval,
-                                groupGap: max(1.5, tactileInterval * 3), duration: tactileDuration)
-                            do { try tactilePlayer.play(test); tactileStatus = "正在测试 App 内震动。" }
-                            catch { tactileStatus = error.localizedDescription }
-                        }
-                        Button("恢复默认震动设置") { tactileDuration = 0.2; tactileInterval = 0.5 }
-                        Text("开启后，选择/判断/填空题将关闭在灵动岛显示答案，简答题依旧按原方案在灵动岛显示。App 内支持时长和间隔；快捷指令执行系统震动，时长由 iOS 控制。")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if !tactileStatus.isEmpty { Text(tactileStatus).font(.caption).foregroundStyle(.secondary) }
-                }
-                Section("设置") {
-                    Toggle("灵动岛显示复习进度", isOn: $showProgress).disabled(busy)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("展开答案字号：\(Int(feedbackFontSize)) pt")
-                        Slider(value: $feedbackFontSize, in: 9...22, step: 1)
-                            .accessibilityLabel("展开答案字号")
-                        Text("字号预览：温度改变会影响电阻。")
-                            .font(.system(size: feedbackFontSize, weight: .semibold))
-                            .padding(8)
-                        Button("恢复默认字号") { feedbackFontSize = 9 }
-                    }
-                    Button("AI 设置") { showSettings = true }.disabled(busy)
-                    Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
-                }
                 Section {
-                    Toggle("允许快捷指令主动提交自学文本", isOn: $backgroundReviewEnabled)
-                        .disabled(!settings.enabled || busy)
-                } header: { Text("快捷指令自学模式") }
-                footer: { Text("先打开首页的常驻灵动岛开关。开启后，运行快捷指令会直接发送本机筛选后的文字。开启复习震动反馈时，非简答题不在灵动岛显示答案，简答题仍按原方案在灵动岛显示。") }
+                    TextEditor(text: $blocked)
+                        .frame(height: 36)
+                        .privacySensitive()
+                        .accessibilityLabel("屏蔽词")
+                    Text("导入或编辑文字后自动在本机筛选。").font(.caption)
+                } header: { Text("隐私过滤") } footer: { Text("每行一个屏蔽词，如姓名或学号。未通过完整性检查的文本不会提交。") }
             }
             .navigationTitle("拾题")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
