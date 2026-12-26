@@ -8,12 +8,13 @@ private enum ReviewGate {
 }
 
 private enum BackgroundReviewError: LocalizedError {
-    case disabled, unavailable, busy
+    case disabled, unavailable, busy, authorization
     var errorDescription: String? {
         switch self {
         case .disabled: return "请先在拾题设置中允许快捷指令自学提交，并配置 AI 接口。"
         case .unavailable: return "请先在拾题内开启常驻灵动岛。未发送任何文字。"
         case .busy: return "正在处理上一份自学内容，请稍后再试。"
+        case .authorization: return "系统未允许拾题使用实时活动，请在 iPhone 设置中开启。"
         }
     }
 }
@@ -27,7 +28,7 @@ enum PersistentStudyActivity {
     }
 
     static func start() throws {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw BackgroundReviewError.unavailable }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { throw BackgroundReviewError.authorization }
         if current != nil { return }
         _ = try Activity.request(attributes: ReviewProgressAttributes(persistent: true),
                                  content: ActivityContent(state: .init(stage: .idle), staleDate: nil),
@@ -49,7 +50,7 @@ enum PersistentStudyActivity {
     }
 
     static func stop() async {
-        for activity in Activity<ReviewProgressAttributes>.activities {
+        for activity in Activity<ReviewProgressAttributes>.activities where activity.attributes.persistent == true {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
     }

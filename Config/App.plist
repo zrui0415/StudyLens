@@ -16,4 +16,5 @@
   </dict>
   <key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>
   <key>NSSupportsLiveActivities</key><true/>
+  <key>StudyShortcutShareURL</key><string>https://www.icloud.com/shortcuts/772abc9777d14d2bbaac833fd37a2c7f</string>
 </dict></plist>

@@ -55,6 +55,7 @@ struct ReviewHome: View {
     @State private var explanation = ""
     @State private var issue = ""
     @State private var showSettings = false
+    @State private var showTutorial = false
     @AppStorage("reviewProgressEnabled") private var showProgress = false
     @AppStorage("feedbackFontSize") private var feedbackFontSize = 9.0
     @State private var progress: Activity<ReviewProgressAttributes>?
@@ -62,6 +63,13 @@ struct ReviewHome: View {
     @State private var askBackgroundPermission = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var persistentActive = false
+    @State private var persistentActivityID: String?
+    @State private var changingPersistentActivity = false
+    @State private var persistentStatus = ""
+    @State private var persistentError = false
+    @State private var shortcutImportStatus = ""
+    @State private var shortcutImportFailed = false
+    @Environment(\.openURL) private var openURL
     @State private var busy = false
     @State private var job: Task<Void, Never>?
     @State private var generation = UUID()
@@ -70,6 +78,46 @@ struct ReviewHome: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("快捷指令") {
+                    Button { showTutorial = true } label: {
+                        Label("使用教程", systemImage: "book")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Button(action: addStudyShortcut) {
+                        Label("添加拾题快捷指令", systemImage: "plus.circle")
+                    }
+                    if !shortcutImportStatus.isEmpty {
+                        Text(shortcutImportStatus)
+                            .font(.caption)
+                            .foregroundStyle(shortcutImportFailed ? Color.red : Color.secondary)
+                    }
+                    Text("将打开苹果的快捷指令导入页面，确认后才会添加。请仅用于允许使用 AI 的自学内容。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("灵动岛") {
+                    Toggle("常驻灵动岛", isOn: Binding(
+                        get: { persistentActive },
+                        set: { setPersistentActivity($0) }
+                    ))
+                    .disabled(changingPersistentActivity)
+                    .sensoryFeedback(.selection, trigger: persistentActive)
+                    HStack(spacing: 8) {
+                        if changingPersistentActivity {
+                            ProgressView()
+                        } else {
+                            Image(systemName: persistentError ? "exclamationmark.circle.fill" : (persistentActive ? "checkmark.circle.fill" : "circle"))
+                                .foregroundStyle(persistentError ? Color.red : (persistentActive ? Color.green : Color.secondary))
+                        }
+                        Text(persistentStatus.isEmpty ? (persistentActive ? "已开启" : "已关闭") : persistentStatus)
+                            .font(.caption)
+                            .foregroundStyle(persistentError ? Color.red : Color.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Button("关闭自学反馈") {
+                        Task { await PersistentStudyActivity.clear() }
+                    }
+                    .disabled(!persistentActive || changingPersistentActivity)
+                }
                 Section {
                     Text("无需屏幕共享。导入你有许可的文字后，在本机检查题目。请在课后或允许使用 AI 的自学场景中使用。")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -119,13 +167,6 @@ struct ReviewHome: View {
                             .padding(8)
                         Button("恢复默认字号") { feedbackFontSize = 9 }
                     }
-                    Text(persistentActive ? "常驻状态：已开启" : "常驻状态：未开启").font(.caption)
-                    Button("开启常驻灵动岛") {
-                        do { try PersistentStudyActivity.start(); persistentActive = PersistentStudyActivity.current != nil; issue = "常驻灵动岛已开启。之后快捷指令只更新现有活动。" }
-                        catch { issue = error.localizedDescription }
-                    }
-                    Button("关闭自学反馈") { Task { await PersistentStudyActivity.clear() } }
-                    Button("结束常驻灵动岛") { Task { await PersistentStudyActivity.stop(); persistentActive = false } }
                     Button("AI 设置") { showSettings = true }.disabled(busy)
                     Text("当前服务：\(settings.displayName) · \(settings.model)").font(.caption)
                 }
@@ -134,10 +175,11 @@ struct ReviewHome: View {
                         if value { askBackgroundPermission = true } else { backgroundReviewEnabled = false }
                     })).disabled(!settings.enabled || busy)
                 } header: { Text("快捷指令自学模式") }
-                footer: { Text("默认关闭。先在本页开启常驻灵动岛。授权后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
+                footer: { Text("默认关闭。先打开首页的常驻灵动岛开关。授权后，仅在你主动执行「提交自学文本并显示反馈」时发送本机筛选后的文字。你可以随时关闭。反馈显示在灵动岛，可能被旁人看到。仅限有许可的学习资料，不用于限制 AI 辅助的练习。") }
             }
             .navigationTitle("拾题")
             .toolbar { ToolbarItem(placement: .keyboard) { Button("完成") { editing = false } } }
+            .sheet(isPresented: $showTutorial) { StudyGuideView() }
             .sheet(isPresented: $showSettings) { AIOptions(settings: settings) { value in
                 if settings != value { backgroundReviewEnabled = false }
                 settings = value
@@ -146,14 +188,91 @@ struct ReviewHome: View {
                 Button("允许主动提交") { backgroundReviewEnabled = true }
                 Button("取消", role: .cancel) { backgroundReviewEnabled = false }
             } message: { Text("每次主动运行指定快捷指令时，会将本地筛选的文字发送给所选 AI 服务，可能产生费用。请确保内容与场景允许外部辅助。只有你本人可以开启或关闭。") }
-            .onAppear { makePreview(); persistentActive = PersistentStudyActivity.current != nil }
+            .onAppear { makePreview(); refreshPersistentActivity() }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { persistentActive = PersistentStudyActivity.current != nil }
+                if phase == .active { refreshPersistentActivity() }
+            }
+            .task(id: persistentActivityID) {
+                guard let activity = PersistentStudyActivity.current,
+                      activity.id == persistentActivityID else { return }
+                for await state in activity.activityStateUpdates {
+                    if Task.isCancelled { return }
+                    if state == .ended || state == .dismissed {
+                        if persistentActivityID == activity.id {
+                            refreshPersistentActivity()
+                        }
+                        return
+                    }
+                }
             }
             .onChange(of: inbox.text) { _, _ in makePreview() }
             .onChange(of: inbox.importID) { _, _ in makePreview() }
             .onChange(of: blocked) { _, _ in makePreview() }
             .onChange(of: feedbackFontSize) { _, value in Task { await PersistentStudyActivity.applyFontSize(value) } }
+        }
+    }
+
+    @MainActor
+    private func addStudyShortcut() {
+        guard let link = Bundle.main.object(forInfoDictionaryKey: "StudyShortcutShareURL") as? String,
+              let components = URLComponents(string: link),
+              components.scheme == "https",
+              components.host == "www.icloud.com",
+              components.user == nil, components.password == nil,
+              components.port == nil, components.query == nil, components.fragment == nil,
+              components.path.range(of: #"^/shortcuts/[A-Za-z0-9]+$"#, options: .regularExpression) != nil,
+              let url = components.url else {
+            shortcutImportFailed = true
+            shortcutImportStatus = "暂未配置有效的 iCloud 分享链接。"
+            return
+        }
+        shortcutImportFailed = false
+        shortcutImportStatus = "请在快捷指令页面核对内容并确认添加。"
+        openURL(url) { accepted in
+            Task { @MainActor in
+                if !accepted {
+                    shortcutImportFailed = true
+                    shortcutImportStatus = "未能打开导入链接，请检查网络或快捷指令 App。"
+                }
+            }
+        }
+    }
+
+    @MainActor
+    private func refreshPersistentActivity() {
+        let activity = PersistentStudyActivity.current
+        let wasActive = persistentActive
+        persistentActive = activity != nil
+        persistentActivityID = activity?.id
+        if !changingPersistentActivity && wasActive != persistentActive {
+            persistentStatus = persistentActive ? "已开启" : "常驻活动已结束"
+            persistentError = false
+        }
+    }
+
+    @MainActor
+    private func setPersistentActivity(_ enabled: Bool) {
+        guard !changingPersistentActivity else { return }
+        changingPersistentActivity = true
+        persistentError = false
+        persistentStatus = enabled ? "正在开启…" : "正在关闭…"
+        Task { @MainActor in
+            defer { changingPersistentActivity = false }
+            do {
+                if enabled { try PersistentStudyActivity.start() }
+                else { await PersistentStudyActivity.stop() }
+                refreshPersistentActivity()
+                if persistentActive == enabled {
+                    persistentStatus = enabled ? "已开启 · 可以运行快捷指令" : "已关闭"
+                } else {
+                    persistentStatus = enabled ? "未能开启，请检查实时活动权限。" : "未能关闭，请重试。"
+                    persistentError = true
+                }
+            } catch {
+                refreshPersistentActivity()
+                persistentError = true
+                persistentStatus = error.localizedDescription
+            }
         }
     }
 
