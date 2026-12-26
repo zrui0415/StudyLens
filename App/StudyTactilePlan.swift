@@ -81,6 +81,13 @@ enum StudyTactileStore {
 }
 
 
+enum SelectedStudyReviewPresentation {
+    static func showsIsland(_ kind: ReviewQuestionKind, objectivePreference: Bool) -> Bool {
+        if kind == .choice || kind == .judgment { return objectivePreference }
+        return true
+    }
+}
+
 enum SelectedStudyReviewGuard {
     static func permits(_ raw: String) -> Bool {
         let text = raw.filter { !$0.isWhitespace }
